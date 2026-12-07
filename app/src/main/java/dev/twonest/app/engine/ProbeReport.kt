@@ -71,11 +71,17 @@ object ProbeAnalyzer {
         return if (v == "null") "" else v
     }
 
+    /** 脚本本身没跑起来（超时 / 语法错 / 页面没加载完）时的统一文案 */
+    private fun scriptFail(o: JSONObject?): String {
+        val err = o?.let { s(it, "err") }.orEmpty()
+        return if (err.isNotBlank()) "脚本没跑完：$err" else "脚本没有返回结果（页面没加载完或脚本被拦）"
+    }
+
     /** 1. 页面数据源：哪些全局对象在、多大、顶层键 */
     fun state(raw: String?): ProbeStep {
         val o = json(raw)
         if (o == null || !o.optBoolean("ok")) {
-            return ProbeStep("页面数据源", false, "脚本没有返回结果（页面没加载完或注入了空脚本）", raw = raw.orEmpty())
+            return ProbeStep("页面数据源", false, scriptFail(o), raw = raw.orEmpty())
         }
         val d = o.optJSONObject("data") ?: return ProbeStep("页面数据源", false, "返回里没有 data")
         val sources = d.keys().asSequence()
@@ -110,7 +116,7 @@ object ProbeAnalyzer {
     /** 2. video detail：接口通不通、带不带签名、结构对不对 */
     fun video(raw: String?): ProbeStep {
         val o = json(raw)
-        if (o == null || !o.optBoolean("ok")) return ProbeStep("视频详情", false, "脚本没有返回结果", raw = raw.orEmpty())
+        if (o == null || !o.optBoolean("ok")) return ProbeStep("视频详情", false, scriptFail(o), raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
         val code = env?.optInt("code", -1) ?: -1
@@ -149,7 +155,7 @@ object ProbeAnalyzer {
     /** 3. feed：换地址试一个列表接口 */
     fun feed(raw: String?): ProbeStep {
         val o = json(raw)
-        if (o == null || !o.optBoolean("ok")) return ProbeStep("推荐流", false, "脚本没有返回结果", raw = raw.orEmpty())
+        if (o == null || !o.optBoolean("ok")) return ProbeStep("推荐流", false, scriptFail(o), raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
         val count = o.optInt("count", -1)
@@ -176,7 +182,7 @@ object ProbeAnalyzer {
     /** 4. comments */
     fun comments(raw: String?): ProbeStep {
         val o = json(raw)
-        if (o == null || !o.optBoolean("ok")) return ProbeStep("评论", false, "脚本没有返回结果", raw = raw.orEmpty())
+        if (o == null || !o.optBoolean("ok")) return ProbeStep("评论", false, scriptFail(o), raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
         val count = o.optInt("count", -1)
@@ -202,7 +208,7 @@ object ProbeAnalyzer {
     /** 5. 写操作：只验证路由与鉴权，结果按服务端原话解释 */
     fun like(raw: String?): ProbeStep {
         val o = json(raw)
-        if (o == null || !o.optBoolean("ok")) return ProbeStep("点赞写操作", false, "脚本没有返回结果", raw = raw.orEmpty())
+        if (o == null || !o.optBoolean("ok")) return ProbeStep("点赞写操作", false, scriptFail(o), raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
         val code = env?.optInt("code", -1) ?: -1

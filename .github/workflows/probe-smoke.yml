@@ -21,4 +21,6 @@ jobs:
         with:
           node-version: '22'
       - name: Run probe smoke
-        run: node tools/probe-smoke.js
+        run: |
+          node tools/probe-smoke.js
+          node tools/bridge-smoke.js

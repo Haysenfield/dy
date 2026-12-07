@@ -48,7 +48,7 @@ class HiddenWeb(context: Context) {
     private val pending = ConcurrentHashMap<String, (String) -> Unit>()
     private val seq = AtomicInteger(0)
 
-    private inner class Bridge {
+    inner class Bridge {
         @JavascriptInterface
         fun resolve(id: String, value: String) {
             pending.remove(id)?.invoke(value)
@@ -158,11 +158,13 @@ class HiddenWeb(context: Context) {
     suspend fun evalAsync(script: String): String {
         if (destroyed) return ""
         val id = "p" + seq.incrementAndGet()
+        // 脚本以 `})();` 结尾，直接塞进 Promise.resolve(...) 会变成非法语法，先去掉尾分号
+        val expr = script.trim().trimEnd(';')
         val raw = suspendCancellableCoroutine<String?> { cont ->
             pending[id] = { value -> if (cont.isActive) cont.resume(value) }
             val wrapped = buildString {
                 append("(function(){try{")
-                append("Promise.resolve(").append(script).append(").then(")
+                append("Promise.resolve(").append(expr).append(").then(")
                 append("function(v){").append(BRIDGE).append(".resolve(").append(jsString(id))
                 append(", v == null ? '' : String(v));},")
                 append("function(e){").append(BRIDGE).append(".resolve(").append(jsString(id))

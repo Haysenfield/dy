@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -158,10 +159,13 @@ class ProbeRunner(
     /** 探针脚本全是 async IIFE，必须走 evalAsync（同步 eval 只会拿到 Promise 的 {}） */
     private suspend fun runJs(script: String, timeoutMs: Long): String = try {
         withTimeout(timeoutMs) { hidden.evalAsync(script) }
+    } catch (t: TimeoutCancellationException) {
+        "{\"ok\":false,\"err\":\"超时 " + timeoutMs + "ms\"}"
     } catch (c: CancellationException) {
         throw c
     } catch (t: Throwable) {
-        ""
+        // 其它异常也要让报告能说出来，而不是变成一句「没有返回结果」
+        "{\"ok\":false,\"err\":\"" + (t.message ?: t::class.java.simpleName).replace("\"", "'") + "\"}"
     }
 
     private fun signedBogus(stateRaw: String?): String? {
