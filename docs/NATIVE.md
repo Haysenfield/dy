@@ -141,3 +141,24 @@ M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面�
 ### 还剩的未知
 - 推荐流一次只回 2 条（`count=20` 也一样）。M3 需要下拉加载：换 `refresh_index` 或翻页参数，
   或者用 `aweme_pc_rec_raw_data` 回传上一批的原始数据（服务端推荐流通常靠这个续页）。
+
+## M3 第一版（`v0.8.1-m3`）
+
+入口：设置 → **M3 原生视频**（和 M1 探针并排）。整页没有可见网页。
+
+- 播放：Media3 `ExoPlayer` + `PlayerView`（`RESIZE_MODE_ZOOM`、`repeatMode=ONE`、无控制器），
+  请求头补 `Referer` / 移动 UA / **CookieManager 里的站点 Cookie**（ExoPlayer 和 WebView 不共享 Cookie）
+- 翻页：`VerticalPager`；播放器只有一层，切页只换 `MediaItem`，不为每页建解码器
+- 覆盖层：右侧 赞/评论/收藏/分享（计数来自 feed），底部 @作者 + 文案 + 时长/点赞
+- 评论：`ModalBottomSheet` + 原生 `LazyColumn`，走 `Api.comments`，支持「加载更多」
+- 点赞：`Api.like`；未登录时服务端 `status_code=8`，界面直接提示「需要登录后才能点赞」，不假装成功
+
+### 推荐流分页（实测）
+同一 `tab/feed` 连续调用三次：每次 2 条、彼此 **零重合**，响应里有 `has_more=1`。
+所以续页不需要任何游标参数——再调一次、按 `aweme_id` 去重追加即可。
+`VideoScreen` 在滑到倒数第二条时自动续页。
+
+### 还没做
+- 收藏：需要页面按钮或登录态，M3 只提示
+- 关注、作者页、搜索：M4/M5
+- 直链过期（约 2 小时）后要回源刷新：目前靠重新打开页面时重拉 feed
