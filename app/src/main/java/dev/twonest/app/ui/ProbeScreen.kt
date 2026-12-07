@@ -165,7 +165,8 @@ fun ProbeScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                } else if (progress == null) {
+                }
+                if (report == null && progress == null) {
                     // 还没开跑（首帧）
                     Spacer(Modifier.height(24.dp))
                 }
