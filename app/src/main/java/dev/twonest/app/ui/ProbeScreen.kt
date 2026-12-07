@@ -206,7 +206,7 @@ private fun Headline(r: ProbeReport) {
         dark -> Color(0xFFFFB596)
         else -> Color(0xFF8C3A1E)
     }
-    val login = ProbeAnalyzer.loginHint(r.cookieNames)
+    val login = probeLoginHint(r.cookieNames)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             if (all) "全部通过 ${r.passed}/${r.total}" else "通过 ${r.passed}/${r.total}",
@@ -283,3 +283,10 @@ private fun copy(context: Context, text: String) {
 private fun pretty(raw: String): String = runCatching {
     org.json.JSONObject(raw).toString(2)
 }.getOrElse { raw }
+
+/** 有没有登录态：Cookie 里那几个 session 有没有出现 */
+private fun probeLoginHint(names: List<String>): String {
+    val keys = listOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_csrf_token", "odin_tt")
+    val hit = keys.filter { k -> names.any { it.equals(k, ignoreCase = true) } }
+    return if (hit.isEmpty()) "未登录（Cookie 里没有 sessionid/sid_tt）" else "已登录迹象：${hit.joinToString(", ")}"
+}

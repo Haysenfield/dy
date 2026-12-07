@@ -213,11 +213,5 @@ object ProbeAnalyzer {
         return buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }
     }
 
-    /** 点赞状态的关键 cookie：没有 login 那几样，很多接口会返回空 */
-    fun loginHint(names: List<String>): String {
-        val has = { k: String -> names.any { it.equals(k, true) } }
-        val keys = listOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_csrf_token", "odin_tt")
-        val hit = keys.filter(has)
-        return if (hit.isEmpty()) "未登录（Cookie 里没有 sessionid/sid_tt）" else "已登录迹象：${hit.joinToString(", ")}"
-    }
+
 }
