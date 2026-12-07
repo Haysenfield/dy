@@ -16,6 +16,19 @@
 
 没有顶栏（官方也没有）。刷新 / 后退 / 设置收在右上角一颗 `HorizontalFloatingToolbar` 里。
 
+## 账号
+
+设置面板 → 「登录 / 账号」进入账号页：内嵌站点自己的登录页，登录后收藏、关注、历史都由站点同步；
+「退出」清掉本机 Cookie。壳不接触账号密码，也不调任何私有接口。
+
+## 页面用的 MD3E
+
+- `MaterialExpressiveTheme` + `MotionScheme.expressive()`
+- `LargeFlexibleTopAppBar`（账号页）、贴底 `NavigationBar`
+- 贴底操作栏：点赞 / 收藏 / 评论 / 分享
+- 主题切换：图标 + 文字的胶囊分段（选中填色）
+- `LinearWavyProgressIndicator`、`ModalBottomSheet`、自适应图标
+
 ## 点赞 / 收藏 / 评论 / 分享
 
 底部导航上方多一条贴底操作栏（点赞 · 收藏 · 评论 · 分享），点的是**网页自己的按钮**：
