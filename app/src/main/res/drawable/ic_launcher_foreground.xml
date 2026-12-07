@@ -5,7 +5,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- 抖音音符：缩到安全区内，避免被圆形遮罩切掉 -->
-    <group android:scaleX="0.8" android:scaleY="0.8" android:pivotX="54" android:pivotY="54">
+    <group android:scaleX="0.86" android:scaleY="0.86" android:pivotX="54" android:pivotY="54">
         <group android:translateX="-6" android:translateY="-5">
             <path android:fillColor="#25F4EE"
                 android:pathData="M28,68a12,12 0 1 0 24,0a12,12 0 1 0 -24,0z M49,28h9v40h-9z M58,28c16,5 20,16 17,29c-3,-10 -9,-15 -17,-17z" />

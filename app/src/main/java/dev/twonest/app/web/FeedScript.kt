@@ -11,6 +11,15 @@ data class FeedCard(
     val like: String,
 )
 
+data class VideoMeta(
+    val author: String,
+    val desc: String,
+    val like: String,
+    val comment: String,
+    val collect: String,
+    val share: String,
+)
+
 /**
  * 从抖音网页的信息流里把视频卡片抠出来，渲染成原生网格。
  * 不碰接口，只读已经渲染好的 DOM；拿不到就回退到网页。
@@ -63,6 +72,50 @@ object FeedScript {
             '[data-e2e*="comment"] div,[class*="comment"] div,[class*="comment"] span{color:#e9e9ee !important;}';
         })();
     """
+
+    /** 视频页：作者、文案、四个计数。找不到就留空，由 UI 决定隐藏。 */
+    const val META = """
+        (function(){
+          function t(sel){var e=document.querySelector(sel);return e?(e.innerText||'').trim():'';}
+          var author=t('[data-e2e="video-author-name"]')||t('[data-e2e="author-name"]')||t('[data-e2e="user-name"]');
+          var desc=t('[data-e2e="video-desc"]')||t('[data-e2e="video-title"]');
+          function cnt(key){
+            var el=document.querySelector('[data-e2e="'+key+'"]');
+            if(!el) return '';
+            var n=el;
+            for(var d=0;d<4&&n;d++){
+              var txt=(n.innerText||'').replace(/\s+/g,' ').trim();
+              var m=txt.match(/([0-9]+(?:\.[0-9]+)?[万w]?)/);
+              if(m) return m[1];
+              n=n.parentElement;
+            }
+            return '';
+          }
+          return JSON.stringify({
+            author:author,desc:desc,
+            like:cnt('like-icon'),comment:cnt('comment-icon'),
+            collect:cnt('collect-icon'),share:cnt('share-icon')
+          });
+        })();
+    """
+
+    fun parseMeta(raw: String?): VideoMeta? {
+        val text = unquote(raw)
+        if (text.isBlank() || text == "null") return null
+        val o = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return null
+        val meta = VideoMeta(
+            author = o.optString("author"),
+            desc = o.optString("desc"),
+            like = o.optString("like"),
+            comment = o.optString("comment"),
+            collect = o.optString("collect"),
+            share = o.optString("share"),
+        )
+        return meta.takeIf {
+            it.author.isNotBlank() || it.desc.isNotBlank() ||
+                it.like.isNotBlank() || it.collect.isNotBlank()
+        }
+    }
 
     fun parse(raw: String?): List<FeedCard> {
         val text = unquote(raw)

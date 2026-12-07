@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,12 +51,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
@@ -66,6 +72,7 @@ import androidx.core.view.WindowCompat
 import dev.twonest.app.web.Apps
 import dev.twonest.app.web.FeedCard
 import dev.twonest.app.web.FeedScript
+import dev.twonest.app.web.VideoMeta
 import dev.twonest.app.web.BrowserTabs
 import dev.twonest.app.web.FileChooserBridge
 import dev.twonest.app.web.TabSpec
@@ -97,6 +104,7 @@ fun ShellApp() {
     var feedLoading by remember { mutableStateOf(false) }
     var feedTabIndex by rememberSaveable { mutableStateOf(2) } // 默认「推荐」
     var dual by rememberSaveable { mutableStateOf(true) }
+    var videoMeta by remember { mutableStateOf<VideoMeta?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
@@ -114,6 +122,12 @@ fun ShellApp() {
             val cards = FeedScript.parse(raw)
             if (cards.isNotEmpty()) feedItems = cards
             feedLoading = false
+        }
+    }
+
+    fun extractMeta() {
+        tabs.runJs("dy_feed", FeedScript.META) { raw ->
+            FeedScript.parseMeta(raw)?.let { videoMeta = it }
         }
     }
 
@@ -195,6 +209,7 @@ fun ShellApp() {
             if (id == "dy_feed") {
                 extractFeed()
                 tabs.runJs("dy_feed", FeedScript.DARK_CSS)
+                if (feedMode) extractMeta()
             }
         }
         tabs.fileChooser = chooser
@@ -270,7 +285,11 @@ fun ShellApp() {
                             factory = { view },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = if (tab.searchable) SEARCH_DOCK_HEIGHT else 0.dp),
+                                .padding(top = when {
+                                    tab.searchable -> SEARCH_DOCK_HEIGHT
+                                    tab.id == "dy_msg" || tab.id == "dy_me" -> PAGE_HEADER_HEIGHT
+                                    else -> 0.dp
+                                }),
                             update = { webView ->
                                 webView.visibility = if (active) View.VISIBLE else View.GONE
                                 // 刷视频的原生流下面藏着同一个 WebView，保持 resume 才能继续加载/提取
@@ -282,30 +301,19 @@ fun ShellApp() {
 
                 if (isFeedTab) {
                     if (feedMode) {
-                        Surface(
-                            onClick = { feedMode = false },
-                            shape = CircleShape,
-                            color = Color(0xCC17171C),
-                            contentColor = Color.White,
-                            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-                        ) {
-                            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.Back, contentDescription = "回到视频流")
-                            }
-                        }
-                        FloatingTools(
-                            onRefresh = { tabs.reload(tab.id) },
-                            onBack = { tabs.goBack(tab.id) },
-                            onMore = { sheetOpen = true },
-                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        )
-                        SideRail(
+                        VideoOverlay(
+                            meta = videoMeta,
+                            selectedTab = feedTabIndex,
                             liked = liked[tab.id] == true,
                             collected = collected[tab.id] == true,
+                            onTab = { selectFeedTab(it) },
+                            onBack = { feedMode = false },
+                            onSearch = {
+                                feedMode = false
+                                tabIndex = 1
+                            },
+                            onMore = { sheetOpen = true },
                             onAction = { perform(it) },
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 8.dp, bottom = 72.dp),
                         )
                     } else {
                         FeedBoard(
@@ -338,6 +346,13 @@ fun ShellApp() {
                         },
                         onMore = { sheetOpen = true },
                         modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                } else if (tab.id == "dy_msg" || tab.id == "dy_me") {
+                    PageHeader(
+                        title = if (tab.id == "dy_msg") "消息" else "我",
+                        subtitle = if (tab.id == "dy_msg") "私信与通知" else "主页、喜欢与收藏",
+                        onMore = { sheetOpen = true },
+                        modifier = Modifier.align(Alignment.TopCenter),
                     )
                 } else {
                     FloatingTools(
@@ -407,6 +422,41 @@ fun ShellApp() {
 }
 
 private val SEARCH_DOCK_HEIGHT = 64.dp
+private val PAGE_HEADER_HEIGHT = 78.dp
+
+@Composable
+private fun PageHeader(
+    title: String,
+    subtitle: String,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(PAGE_HEADER_HEIGHT),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(start = 20.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onMore) {
+                Icon(AppIcons.More, contentDescription = "设置")
+            }
+        }
+    }
+}
 
 @Composable
 private fun BottomNav(
@@ -442,33 +492,166 @@ private fun BottomNav(
     }
 }
 
-/** 官方样式的右侧操作栏：点赞 / 收藏 / 评论 / 分享。 */
+/** 视频页的原生层：顶部频道、右侧操作栏、底部作者与文案。 */
+@Composable
+private fun VideoOverlay(
+    meta: VideoMeta?,
+    selectedTab: Int,
+    liked: Boolean,
+    collected: Boolean,
+    onTab: (Int) -> Unit,
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onMore: () -> Unit,
+    onAction: (WebAction) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(AppIcons.Back, contentDescription = "回到视频流", tint = Color.White)
+            }
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FeedScript.TABS.forEachIndexed { index, item ->
+                    Text(
+                        text = item.label,
+                        color = if (index == selectedTab) Color.White else Color(0xB3FFFFFF),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (index == selectedTab) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier
+                            .clickable { onTab(index) }
+                            .padding(vertical = 8.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onSearch) {
+                Icon(AppIcons.Search, contentDescription = "搜索", tint = Color.White)
+            }
+            IconButton(onClick = onMore) {
+                Icon(AppIcons.More, contentDescription = "更多", tint = Color.White)
+            }
+        }
+
+        if (meta != null && (meta.author.isNotBlank() || meta.desc.isNotBlank())) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, end = 88.dp, bottom = 18.dp),
+            ) {
+                if (meta.author.isNotBlank()) {
+                    Text(
+                        text = "@${meta.author}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (meta.desc.isNotBlank()) {
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = meta.desc,
+                        color = Color(0xE6FFFFFF),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        SideRail(
+            liked = liked,
+            collected = collected,
+            meta = meta,
+            onAction = onAction,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 8.dp, bottom = 84.dp),
+        )
+    }
+}
+
+/** 官方样式的右侧操作栏：头像 / 点赞 / 评论 / 收藏 / 分享。 */
 @Composable
 private fun SideRail(
     liked: Boolean,
     collected: Boolean,
+    meta: VideoMeta?,
     onAction: (WebAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box {
+            Surface(
+                shape = CircleShape,
+                color = Color(0x4DFFFFFF),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = meta?.author?.take(1)?.ifBlank { "抖" } ?: "抖",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFFFE2C55),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 7.dp)
+                    .size(18.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        AppIcons.Add,
+                        contentDescription = "关注",
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.size(8.dp))
         RailAction(
             icon = if (liked) AppIcons.HeartFilled else AppIcons.Heart,
             label = "点赞",
+            count = meta?.like,
             active = liked,
             activeTint = Color(0xFFFF2D55),
         ) { onAction(WebAction.Like) }
         RailAction(
+            icon = AppIcons.Comment,
+            label = "评论",
+            count = meta?.comment,
+        ) { onAction(WebAction.Comment) }
+        RailAction(
             icon = if (collected) AppIcons.StarFilled else AppIcons.Star,
             label = "收藏",
+            count = meta?.collect,
             active = collected,
             activeTint = Color(0xFFFFC83D),
         ) { onAction(WebAction.Collect) }
-        RailAction(AppIcons.Comment, "评论") { onAction(WebAction.Comment) }
-        RailAction(AppIcons.Share, "分享") { onAction(WebAction.Share) }
+        RailAction(
+            icon = AppIcons.Share,
+            label = "分享",
+            count = meta?.share,
+        ) { onAction(WebAction.Share) }
     }
 }
 
@@ -476,6 +659,7 @@ private fun SideRail(
 private fun RailAction(
     icon: ImageVector,
     label: String,
+    count: String? = null,
     active: Boolean = false,
     activeTint: Color? = null,
     onClick: () -> Unit,
@@ -484,19 +668,15 @@ private fun RailAction(
         modifier = Modifier.clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = Color(0x99000000),
-            contentColor = if (active && activeTint != null) activeTint else Color.White,
-            modifier = Modifier.size(46.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
-            }
-        }
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (active && activeTint != null) activeTint else Color.White,
+            modifier = Modifier.size(34.dp),
+        )
         Spacer(Modifier.size(3.dp))
         Text(
-            text = label,
+            text = count?.takeIf { it.isNotBlank() } ?: label,
             style = MaterialTheme.typography.labelSmall,
             color = Color.White,
         )

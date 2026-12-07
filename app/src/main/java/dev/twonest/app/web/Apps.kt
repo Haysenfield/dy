@@ -125,7 +125,7 @@ object Apps {
 
     val Douyin = AppProfile(
         id = "dy",
-        name = "抖音",
+        name = "TikTok",
         accountUrl = "https://www.douyin.com/user/self",
         tabs = listOf(
             TabSpec(
