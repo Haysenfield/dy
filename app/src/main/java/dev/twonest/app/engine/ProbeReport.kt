@@ -92,25 +92,31 @@ object ProbeAnalyzer {
             if (cookies != null) for (i in 0 until cookies.length()) add(cookies.optString(i))
         }
         val sign = d.optJSONObject("sign")
+        val fns = sign?.optJSONArray("fn")?.let { arr ->
+            (0 until minOf(arr.length(), 6)).joinToString(",") { arr.optString(it) }
+        }.orEmpty()
         val signOk = sign != null && s(sign, "raw").isNotBlank() && sign.optBoolean("match", false)
+        val hasUifid = d.optBoolean("uifid")
         val detail = buildList {
-            sources.forEach { k ->
-                val s = d.optJSONObject(k) ?: return@forEach
-                val top = s.optJSONArray("top")
+            sources.forEach { kk ->
+                val src = d.optJSONObject(kk) ?: return@forEach
+                val top = src.optJSONArray("top")
                 val keys = buildList { if (top != null) for (i in 0 until minOf(top.length(), 8)) add(top.optString(i)) }
-                add("$k  ${s.optInt("size")}B  [${keys.joinToString(",")}]")
+                add("$kk  ${src.optInt("size")}B  [${keys.joinToString(",")}]")
             }
-            add("路径 ${s(d, "path")}  web_rid=${s(d, "rid").ifBlank { "空" }}  UIFID=${if (d.optBoolean("uifid")) "有" else "无"}")
-            val fns = sign?.optJSONArray("fn")?.let { arr ->
-                (0 until minOf(arr.length(), 6)).joinToString(",") { arr.optString(it) }
-            }.orEmpty()
+            add("路径 ${s(d, "path")}  web_rid=${s(d, "rid").ifBlank { "空" }}  UIFID=${if (hasUifid) "有" else "无"}")
             add("签名：signDatas=${if (fns.contains("signDatas")) "有" else "无"}  可复现=${if (signOk) "是" else "否"}  fn=[$fns]")
             if (s(sign, "raw").isNotBlank()) {
                 add("页面 a_bogus=${s(sign, "raw").take(24)}…  signData=${s(sign, "param").take(24)}…")
             }
         }.joinToString("\n")
-        val ok = sources.isNotEmpty() || (sign != null)
-        return ProbeStep("页面数据源", ok, if (ok) "拿到 ${sources.size} 个数据源" else "一个数据都没抓到", detail, decode(raw))
+        val ok = sources.isNotEmpty() || fns.isNotBlank() || s(sign, "raw").isNotBlank()
+        val verdict = when {
+            ok -> "拿到 ${sources.size} 个数据源；UIFID=${if (hasUifid) "有" else "无"}，签名函数=${fns.ifBlank { "无" }}"
+            hasUifid -> "只有 UIFID，页面没暴露 SSR 数据与签名函数"
+            else -> "一个数据都没抓到"
+        }
+        return ProbeStep("页面数据源", ok, verdict, detail, decode(raw))
     }
 
     /** 2. video detail：接口通不通、带不带签名、结构对不对 */
