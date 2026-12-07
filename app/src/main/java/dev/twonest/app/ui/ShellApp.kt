@@ -103,6 +103,7 @@ fun ShellApp() {
     var sheetOpen by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
     var showProbe by remember { mutableStateOf(false) }
+    var showVideo by remember { mutableStateOf(false) }
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
     var feedLoading by remember { mutableStateOf(false) }
@@ -235,8 +236,9 @@ fun ShellApp() {
         }
     }
 
-    BackHandler(enabled = canGoBack || showAccount || showProbe || (isFeedTab && feedMode)) {
+    BackHandler(enabled = canGoBack || showAccount || showProbe || showVideo || (isFeedTab && feedMode)) {
         when {
+            showVideo -> showVideo = false
             showProbe -> showProbe = false
             showAccount -> showAccount = false
             isFeedTab && feedMode -> feedMode = false
@@ -410,6 +412,10 @@ fun ShellApp() {
                     sheetOpen = false
                     showProbe = true
                 },
+                onOpenVideo = {
+                    sheetOpen = false
+                    showVideo = true
+                },
                 app = app,
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; prefs.themeMode = it },
@@ -452,6 +458,13 @@ fun ShellApp() {
 
         if (showProbe) {
             ProbeScreen(onClose = { showProbe = false })
+        }
+
+        if (showVideo) {
+            val act = activity
+            if (act != null) {
+                VideoScreen(activity = act, onClose = { showVideo = false })
+            }
         }
     }
 }

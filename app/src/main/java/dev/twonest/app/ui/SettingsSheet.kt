@@ -43,6 +43,7 @@ fun SettingsSheet(
     onDesktopUa: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
     onOpenProbe: () -> Unit,
+    onOpenVideo: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onClearSite: () -> Unit,
     onDismiss: () -> Unit,
@@ -107,6 +108,9 @@ fun SettingsSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalButton(onClick = onOpenProbe, modifier = Modifier.weight(1f)) {
                     Text("M1 接口探针")
+                }
+                FilledTonalButton(onClick = onOpenVideo, modifier = Modifier.weight(1f)) {
+                    Text("M3 原生视频")
                 }
             }
             Text(

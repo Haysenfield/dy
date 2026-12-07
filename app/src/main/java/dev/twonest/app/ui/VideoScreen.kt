@@ -1,0 +1,403 @@
+package dev.twonest.app.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import dev.twonest.app.engine.Api
+import dev.twonest.app.engine.HiddenWeb
+import kotlinx.coroutines.launch
+
+/**
+ * M3：原生视频页。没有任何可见网页——
+ * 数据来自 [Api]（隐藏 WebView 里的站点同源 fetch），画面来自 Media3 ExoPlayer。
+ *
+ * 一个播放器 + 一个 pager：pager 只画覆盖层（作者/文案/右侧操作栏），
+ * 播放器始终在底下，切页时换 MediaItem。这样不会为每页建一个解码器。
+ */
+private val Accent = Color(0xFFFE2C55)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val hidden = remember { HiddenWeb(activity) }
+    val api = remember { Api(hidden) }
+
+    var items by remember { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(initial.isEmpty()) }
+    var commentFor by remember { mutableStateOf<Api.Aweme?>(null) }
+
+    val liked = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(Unit) {
+        hidden.attachTo(activity)
+        if (!api.ensureReady()) {
+            error = "douyin.com 没加载完" + (hidden.lastError?.let { "：$it" } ?: "")
+            loading = false
+            return@LaunchedEffect
+        }
+        if (items.isEmpty()) {
+            runCatching { api.feed(20) }
+                .onSuccess { list ->
+                    items = list
+                    if (list.isEmpty()) error = "推荐流是空的（未登录或风控）"
+                }
+                .onFailure { error = it.message ?: it::class.java.simpleName }
+            loading = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { hidden.destroy() }
+    }
+
+    // 播放器：referer 带上站点，直链才认
+    val player = remember {
+        val http = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(mapOf("Referer" to "https://www.douyin.com/"))
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .build()
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                playWhenReady = true
+            }
+    }
+    DisposableEffect(Unit) { onDispose { player.release() } }
+
+    val pager = rememberPagerState { items.size.coerceAtLeast(1) }
+    val current = items.getOrNull(pager.currentPage)
+
+    LaunchedEffect(items.size, pager.currentPage) {
+        val target = current ?: return@LaunchedEffect
+        if (target.playUrl.isBlank()) return@LaunchedEffect
+        if (player.currentMediaItem?.mediaId != target.id) {
+            player.setMediaItem(MediaItem.Builder().setUri(target.playUrl).setMediaId(target.id).build())
+            player.prepare()
+        }
+        player.play()
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+
+        // 播放面：始终只有一层
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    this.player = player
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (loading) {
+            CircularProgressIndicator(
+                color = Accent,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        if (error != null && items.isEmpty()) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(error!!, color = Color.White)
+                TextButton(onClick = onClose) { Text("返回") }
+            }
+        }
+
+        if (items.isNotEmpty()) {
+            VerticalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val item = items[page]
+                PageOverlay(
+                    item = item,
+                    liked = liked.contains(item.id),
+                    onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
+                    onLike = {
+                        scope.launch {
+                            val on = !liked.contains(item.id)
+                            if (api.like(item.id, on)) {
+                                if (on) liked.add(item.id) else liked.remove(item.id)
+                            } else {
+                                Toast.makeText(context, "需要登录后才能点赞", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onComment = { commentFor = item },
+                    onCollect = {
+                        Toast.makeText(context, "收藏要登录后走网页按钮，M3 先不做", Toast.LENGTH_SHORT).show()
+                    },
+                    onShare = {
+                        runCatching {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "https://www.douyin.com/video/${item.id}")
+                                    },
+                                    "分享到",
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        // 顶栏：只留一个返回，其余全屏给视频
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(AppIcons.Back, contentDescription = "返回", tint = Color.White)
+            }
+        }
+    }
+
+    commentFor?.let { aweme ->
+        CommentSheet(
+            api = api,
+            aweme = aweme,
+            onDismiss = { commentFor = null },
+        )
+    }
+}
+
+@Composable
+private fun PageOverlay(
+    item: Api.Aweme,
+    liked: Boolean,
+    onTogglePlay: () -> Unit,
+    onLike: () -> Unit,
+    onComment: () -> Unit,
+    onCollect: () -> Unit,
+    onShare: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onTap = { onTogglePlay() }) },
+    ) {
+        // 底部压暗，白字才读得出来
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 16.dp, end = 88.dp, bottom = 28.dp)
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                "@${item.author.ifBlank { "抖音用户" }}",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                item.desc,
+                color = Color.White.copy(alpha = 0.92f),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${formatDuration(item.durationMs)} · ${formatCount(item.like)} 赞",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 8.dp, bottom = 28.dp)
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RailButton(
+                icon = if (liked) AppIcons.HeartFilled else AppIcons.Heart,
+                label = formatCount(item.like),
+                tint = if (liked) Accent else Color.White,
+                onClick = onLike,
+            )
+            RailButton(AppIcons.Comment, formatCount(item.comment), Color.White, onComment)
+            RailButton(AppIcons.Star, formatCount(item.collect), Color.White, onCollect)
+            RailButton(AppIcons.Share, formatCount(item.share), Color.White, onShare)
+        }
+    }
+}
+
+@Composable
+private fun RailButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.28f)) {
+            IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** 原生评论面板：真列表，不是网页 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val list = remember(aweme.id) { mutableStateListOf<Api.Comment>() }
+    var cursor by remember(aweme.id) { mutableStateOf(0L) }
+    var hasMore by remember(aweme.id) { mutableStateOf(true) }
+    var loading by remember(aweme.id) { mutableStateOf(false) }
+
+    suspend fun load() {
+        if (loading) return
+        loading = true
+        val page = runCatching { api.comments(aweme.id, cursor) }.getOrNull()
+        if (page != null) {
+            list.addAll(page.items)
+            cursor = page.cursor
+            hasMore = page.hasMore
+        } else {
+            hasMore = false
+        }
+        loading = false
+    }
+
+    LaunchedEffect(aweme.id) { if (list.isEmpty()) load() }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().height(520.dp)) {
+            Text(
+                "${aweme.comment} 条评论",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                items(list, key = { it.id }) { c ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        CoverImage(c.avatar, Modifier.size(38.dp), CircleShape)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                c.user,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(c.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (hasMore) {
+                    item {
+                        TextButton(
+                            onClick = { scope.launch { load() } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (loading) "加载中…" else "加载更多")
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+private fun formatCount(n: Long): String = when {
+    n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
+    n >= 10_000 -> String.format("%.1fw", n / 10_000.0)
+    n >= 0 -> n.toString()
+    else -> "0"
+}
+
+private fun formatDuration(ms: Long): String {
+    val s = ms / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
