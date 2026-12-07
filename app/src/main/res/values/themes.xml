@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 平台主题只负责启动窗口与系统栏；真正的配色由 Compose 的 MaterialExpressiveTheme 决定 -->
+    <style name="Theme.TwoNest" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/twonest_window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
