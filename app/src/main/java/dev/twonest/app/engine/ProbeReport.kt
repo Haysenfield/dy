@@ -64,6 +64,9 @@ object ProbeAnalyzer {
         return runCatching { JSONObject(t) }.getOrNull()
     }
 
+    /** 公开版：给 Api 层解析用（optString 会把 JSON null 变成 "null"） */
+    fun txt(o: JSONObject?, key: String): String = s(o, key)
+
     /** optString 在 Android 上会把 JSON null 变成字符串 "null"，这里统一清掉 */
     private fun s(o: JSONObject?, key: String): String {
         if (o == null) return ""
@@ -149,7 +152,7 @@ object ProbeAnalyzer {
                 val fields = listOf("id", "cover", "stats", "urls").filter { item.has(it) }
                 "接口可用，${fields.size}/4 项字段（${fields.joinToString(",")}）"
             }
-            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}"
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}（页面里 webmssdk 没写出 UIFID）"
             code == 0 -> "code=0 但没有 aweme_detail（可能被过滤或需要登录）"
             req?.optInt("http") == 200 && sample.isBlank() -> "空响应（签名校验静默拒绝）"
             req?.optInt("http") == 200 -> "http 200 但无数据（status_code=$code）"
@@ -204,7 +207,7 @@ object ProbeAnalyzer {
         val sample = s(req, "sample")
         val verdict = when {
             count > 0 -> "拿到 $count 条"
-            req?.optInt("http") == 200 && sample.isBlank() -> "空响应：多半被签名校验静默拒绝（要 a_bogus / UIFID）"
+            req?.optInt("http") == 200 && sample.isBlank() -> "空响应：页面里没拿到 UIFID（webmssdk 未 boot）"
             req?.optInt("http") == 403 -> "403 被拦：${sample.take(60)}"
             else -> "空（code=${env?.optInt("code", -1)}）"
         }
@@ -229,8 +232,9 @@ object ProbeAnalyzer {
         val sample = s(req, "sample")
         val verdict = when {
             ok -> "路由可达，服务端接受（再点一次会还原点赞）"
+            code == 8 -> "路由可达，但服务端说未登录：登录后这条就能点"
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}（页面里没有 UIFID）"
             msg.isNotBlank() -> "服务端拒绝：$msg"
-            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}（写接口要签名与登录态）"
             req?.optInt("http") == 200 && sample.isBlank() -> "空响应（签名校验静默拒绝）"
             req?.optInt("http") == 200 -> "http 200 但 code=$code"
             else -> "被拒：http=${req?.optInt("http")}"

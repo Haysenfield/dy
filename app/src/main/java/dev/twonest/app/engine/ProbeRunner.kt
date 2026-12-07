@@ -175,9 +175,7 @@ class ProbeRunner(
     }
 
     companion object {
-        /** 推荐流候选：换一个就报一个，M1 只看哪个通 */
-        const val FEED_URL =
-            "https://www.douyin.com/aweme/v1/web/tab/feed/?device_platform=webapp&aid=6383" +
-                "&channel=channel_pc_web&count=12&refresh_index=1&aweme_pc_rec_raw_data="
+        /** 与 Api 用同一个地址，避免两处各写一份 */
+        const val FEED_URL = Api.FEED_URL
     }
 }

@@ -112,3 +112,32 @@ node tools/probe-smoke.js
 4. **落地页也能打接口**：即使站点只给「下载 App」页（本次浏览器就是），
    只要文档 origin 是 douyin.com，`tab/feed` 依然 200。探针的「打开站点」步骤因此只判 origin 与加载完成。
 5. 顺序上把 **推荐流** 提到详情之前：它先跑通，还能顺便给出 probe 用的视频 id（`aweme_list[0].aweme_id`）。
+
+## M1 真机结果（`v0.6.4-m1`，Pixel，非登录态）
+
+```
+✓ 打开站点     /jingxuan 已加载，DOM 没有 /video/ 链接，接口仍可打
+✓ 页面数据源    UIFID=有；签名函数 byted_acrawler.*（没有 signDatas）
+✓ 推荐流       http=200 status_code=0，2 条，字段完整
+✓ 视频详情     http=200 status_code=0，id/cover/stats/urls 4/4，直链 63 条
+✓ 评论         http=200 status_code=0，20 条，cursor=20
+✗ 点赞写操作    http=200 status_code=8「用户未登录」
+```
+
+**这修正了浏览器阶段的判断**：详情与评论并不是「必须签名」，而是**必须 UIFID**。
+页面里 webmssdk 把 `UIFID` 写进 Cookie 之后：
+
+- `aweme/detail` 不带 `a_bogus` 也是 200，`play_addr` 只有 63 条直链、`bit_rate` 各档齐全
+- `comment/list` 匿名也能读 20 条，`cursor/has_more` 正常
+- `commit/item/digg` 路由与鉴权都过了，只差登录态（code=8）
+
+浏览器那边之所以 403，是因为落地页没 boot webmssdk，`UIFID` 根本没生成。
+所以引擎的判断标准只有一条：**页面加载完，看 Cookie 里有没有 UIFID**——
+探针的「数据源」步骤已经把它作为结论的一部分报出来了。
+
+数据层的落地形态见 `engine/Api.kt`：`feed / detail / comments / like` 四个 suspend 函数，
+M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面板。
+
+### 还剩的未知
+- 推荐流一次只回 2 条（`count=20` 也一样）。M3 需要下拉加载：换 `refresh_index` 或翻页参数，
+  或者用 `aweme_pc_rec_raw_data` 回传上一批的原始数据（服务端推荐流通常靠这个续页）。

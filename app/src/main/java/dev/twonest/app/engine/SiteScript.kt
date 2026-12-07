@@ -159,10 +159,21 @@ object SiteScript {
       $COMMON
       var r = await get(/*FEED*/);
       var list = r.body && (r.body.aweme_list || r.body.data || r.body.recommend_list || r.body.aweme_list_v2);
-      var items = Array.isArray(list) ? list.slice(0, 12).map(function(d){
-        return {id: str(d.aweme_id), desc: str(d.desc).slice(0, 60),
-          cover: first(d.video && d.video.cover && d.video.cover.url_list),
-          like: d.statistics ? d.statistics.digg_count : null};
+      var items = Array.isArray(list) ? list.slice(0, /*LIMIT*/).map(function(d){
+        var v = d.video || {};
+        var st = d.statistics || {};
+        var br = v.bit_rate && v.bit_rate.length ? v.bit_rate[0] : null;
+        return {
+          id: str(d.aweme_id),
+          desc: str(d.desc).slice(0, 120),
+          author: str(d.author && d.author.nickname),
+          sec: str(d.author && d.author.sec_uid),
+          cover: first(v.cover && v.cover.url_list),
+          duration: v.duration || 0,
+          qualities: v.bit_rate ? v.bit_rate.length : 0,
+          play: first(v.play_addr && v.play_addr.url_list) || (br ? first(br.play_addr && br.play_addr.url_list) : ''),
+          like: st.digg_count, comment: st.comment_count, collect: st.collect_count, share: st.share_count
+        };
       }) : [];
       return JSON.stringify({ok: true, req: {http: r.http, env: env(r.body), sample: r.body ? null : r.text},
         count: Array.isArray(list) ? list.length : -1, items: items});
@@ -170,11 +181,13 @@ object SiteScript {
 
     const val COMMENTS = """(async function(){
       $COMMON
-      var r = await get('/aweme/v1/web/comment/list/?aweme_id=' + /*ID*/ + '&cursor=0&count=20&aid=6383&device_platform=webapp');
+      var r = await get('/aweme/v1/web/comment/list/?aweme_id=' + /*ID*/ + '&cursor=' + /*CURSOR*/ + '&count=20&aid=6383&device_platform=webapp');
       var list = r.body && r.body.comments;
-      var items = Array.isArray(list) ? list.slice(0, 10).map(function(c){
-        return {id: str(c.cid), text: str(c.text).slice(0, 60),
-          user: str(c.user && c.user.nickname), like: c.digg_count, reply: c.reply_comment_total};
+      var items = Array.isArray(list) ? list.map(function(c){
+        return {id: str(c.cid), text: str(c.text).slice(0, 300),
+          user: str(c.user && c.user.nickname), avatar: first(c.user && c.user.avatar_thumb && c.user.avatar_thumb.url_list),
+          like: c.digg_count, reply: c.reply_comment_total,
+          time: c.create_time || 0};
       }) : [];
       return JSON.stringify({ok: true, req: {http: r.http, env: env(r.body), sample: r.body ? null : r.text},
         cursor: r.body ? r.body.cursor : null, hasMore: r.body ? r.body.has_more : null,
@@ -187,7 +200,7 @@ object SiteScript {
      */
     const val LIKE = """(async function(){
       $COMMON
-      var p = '/aweme/v1/web/commit/item/digg/?aweme_id=' + /*ID*/ + '&type=1&aid=6383&device_platform=webapp';
+      var p = '/aweme/v1/web/commit/item/digg/?aweme_id=' + /*ID*/ + '&type=' + /*TYPE*/ + '&aid=6383&device_platform=webapp';
       var a = /*A_BOGUS*/;
       if (a) p += '&a_bogus=' + encodeURIComponent(a);
       var r = await fetch(p, {method: 'POST', credentials: 'include'});
@@ -234,13 +247,18 @@ object SiteScript {
     fun videoScript(id: String, aBogus: String?): String =
         wrap(VIDEO.replace("/*ID*/", jsString(id)).replace("/*A_BOGUS*/", jsString(aBogus.orEmpty())))
 
-    fun feedScript(url: String): String =
-        wrap(FEED.replace("/*FEED*/", jsString(url)))
+    fun feedScript(url: String, limit: Int = 20): String =
+        wrap(FEED.replace("/*FEED*/", jsString(url)).replace("/*LIMIT*/", limit.toString()))
 
-    fun commentsScript(id: String): String = wrap(COMMENTS.replace("/*ID*/", jsString(id)))
+    fun commentsScript(id: String, cursor: Long = 0): String =
+        wrap(COMMENTS.replace("/*ID*/", jsString(id)).replace("/*CURSOR*/", cursor.toString()))
 
-    fun likeScript(id: String, aBogus: String?): String =
-        wrap(LIKE.replace("/*ID*/", jsString(id)).replace("/*A_BOGUS*/", jsString(aBogus.orEmpty())))
+    fun likeScript(id: String, aBogus: String?, on: Boolean = true): String =
+        wrap(
+            LIKE.replace("/*ID*/", jsString(id))
+                .replace("/*TYPE*/", if (on) "1" else "0")
+                .replace("/*A_BOGUS*/", jsString(aBogus.orEmpty())),
+        )
 
     fun pickIdScript(): String = wrap(PICK_ID)
 
