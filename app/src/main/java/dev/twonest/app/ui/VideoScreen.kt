@@ -98,8 +98,8 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
         if (items.isEmpty()) {
             runCatching { api.feed(20) }
                 .onSuccess { list ->
-                    items = list
-                    if (list.isEmpty()) error = "推荐流是空的（未登录或风控）"
+                    items = list.filter { it.playUrl.isNotBlank() }
+                    if (items.isEmpty()) error = "推荐流是空的（未登录或风控）"
                 }
                 .onFailure { error = it.message ?: it::class.java.simpleName }
             loading = false
@@ -110,10 +110,20 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
         onDispose { hidden.destroy() }
     }
 
-    // 播放器：referer 带上站点，直链才认
+    // 播放器：直链 CDN 认 Referer / UA / Cookie（WebView 的 CookieManager 与 ExoPlayer 不共享）
     val player = remember {
-        val http = DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.douyin.com/"))
+        val cookie = android.webkit.CookieManager.getInstance()
+            .getCookie("https://www.douyin.com").orEmpty()
+        val headers = buildMap {
+            put("Referer", "https://www.douyin.com/")
+            put(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+            )
+            if (cookie.isNotBlank()) put("Cookie", cookie)
+        }
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .build()
@@ -124,7 +134,23 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
     }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
+    var loadingMore by remember { mutableStateOf(false) }
+    suspend fun loadMore() {
+        if (loadingMore) return
+        loadingMore = true
+        val next = runCatching { api.feed(20) }.getOrDefault(emptyList())
+        val seen = items.map { it.id }.toSet()
+        val add = next.filter { it.id !in seen && it.playUrl.isNotBlank() }
+        if (add.isNotEmpty()) items = items + add
+        loadingMore = false
+    }
+
     val pager = rememberPagerState { items.size.coerceAtLeast(1) }
+
+    // 快到底就续一页（服务端每次回一小批，去重后追加）
+    LaunchedEffect(pager.currentPage, items.size) {
+        if (items.isNotEmpty() && pager.currentPage >= items.size - 2) loadMore()
+    }
     val current = items.getOrNull(pager.currentPage)
 
     LaunchedEffect(items.size, pager.currentPage) {
