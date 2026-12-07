@@ -1,7 +1,8 @@
 // 离线跑一遍 SiteScript 的 JS：桩一个假 fetch + 假页面，看报告解释层拿到什么。
 // 不验证站点，只验证脚本本身不抛错、字段能对上、请求 URL 长什么样。
 const fs = require('fs');
-const SRC = '/var/minis/workspace/dy/app/src/main/java/dev/twonest/app/engine/SiteScript.kt';
+// 相对脚本自身定位，本地与 CI 都能跑
+const SRC = require('path').join(__dirname, '..', 'app/src/main/java/dev/twonest/app/engine/SiteScript.kt');
 const src = fs.readFileSync(SRC, 'utf8');
 const common = /private const val COMMON = """([\s\S]*?)"""/.exec(src)[1];
 const body = (name) => new RegExp(`const val ${name} = """([\\s\\S]*?)"""`).exec(src)[1];
