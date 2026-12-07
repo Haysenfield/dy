@@ -44,11 +44,11 @@ class ProbeRunner(
             var stateRaw: String? = null
 
             try {
-                hidden.load(ProbeReport.TABS_URL)
+                hidden.load(ProbeAnalyzer.TABS_URL)
                 val loaded = hidden.awaitLoaded("douyin.com", 25_000)
                 val feed = loaded && hidden.awaitFeed(12_000)
                 if (!loaded) {
-                    steps += ProbeReport.failed(
+                    steps += ProbeAnalyzer.failed(
                         "打开站点",
                         "25s 没等到页面结束" + (hidden.lastError?.let { "：$it" } ?: "（无错误回调）"),
                     )
@@ -64,19 +64,19 @@ class ProbeRunner(
                 // 2 数据源
                 step("数据源")
                 stateRaw = runJs(SiteScript.stateScript(), 15_000)
-                val stateStep = ProbeReport.state(stateRaw)
+                val stateStep = ProbeAnalyzer.state(stateRaw)
                 steps += stateStep
-                cookieNames = ProbeReport.cookieNames(stateRaw)
+                cookieNames = ProbeAnalyzer.cookieNames(stateRaw)
                     .ifEmpty { hidden.cookieNames() }
 
                 // 3 视频 id
                 step("取视频 id")
-                val (id, from) = ProbeReport.pickId(runJs(SiteScript.pickIdScript(), 15_000))
+                val (id, from) = ProbeAnalyzer.pickId(runJs(SiteScript.pickIdScript(), 15_000))
                 videoId = id
                 steps += if (id.isNotBlank()) {
                     ProbeStep("取视频 id", true, "$id（来源 $from）")
                 } else {
-                    ProbeReport.failed("取视频 id", "页面上没有 /video/ 链接，也没在 SSR 数据里找到 awemeId")
+                    ProbeAnalyzer.failed("取视频 id", "页面上没有 /video/ 链接，也没在 SSR 数据里找到 awemeId")
                 }
 
                 // 签名：从数据源那一步拿到的页面 a_bogus，先直接用
@@ -85,29 +85,29 @@ class ProbeRunner(
                 // 4 详情
                 if (videoId.isNotBlank()) {
                     step("视频详情")
-                    steps += ProbeReport.video(runJs(SiteScript.videoScript(videoId, pageBogus), 20_000))
+                    steps += ProbeAnalyzer.video(runJs(SiteScript.videoScript(videoId, pageBogus), 20_000))
                 } else {
-                    steps += ProbeReport.failed("视频详情", "没有视频 id，跳过")
+                    steps += ProbeAnalyzer.failed("视频详情", "没有视频 id，跳过")
                 }
 
                 // 5 推荐流
                 step("推荐流")
-                steps += ProbeReport.feed(runJs(SiteScript.feedScript(FEED_URL), 20_000))
+                steps += ProbeAnalyzer.feed(runJs(SiteScript.feedScript(FEED_URL), 20_000))
 
                 // 6 评论
                 if (videoId.isNotBlank()) {
                     step("评论")
-                    steps += ProbeReport.comments(runJs(SiteScript.commentsScript(videoId), 20_000))
+                    steps += ProbeAnalyzer.comments(runJs(SiteScript.commentsScript(videoId), 20_000))
                 } else {
-                    steps += ProbeReport.failed("评论", "没有视频 id，跳过")
+                    steps += ProbeAnalyzer.failed("评论", "没有视频 id，跳过")
                 }
 
                 // 7 写操作
                 if (videoId.isNotBlank()) {
                     step("点赞写操作")
-                    steps += ProbeReport.like(runJs(SiteScript.likeScript(videoId, pageBogus), 20_000))
+                    steps += ProbeAnalyzer.like(runJs(SiteScript.likeScript(videoId, pageBogus), 20_000))
                 } else {
-                    steps += ProbeReport.failed("点赞写操作", "没有视频 id，跳过")
+                    steps += ProbeAnalyzer.failed("点赞写操作", "没有视频 id，跳过")
                 }
 
                 report.value = ProbeReport(
@@ -123,7 +123,7 @@ class ProbeRunner(
                 report.value = ProbeReport(
                     startedAt = System.currentTimeMillis(),
                     costMs = SystemClock.elapsedRealtime() - t0,
-                    steps = steps + ProbeReport.failed("运行", t.message ?: t::class.java.simpleName),
+                    steps = steps + ProbeAnalyzer.failed("运行", t.message ?: t::class.java.simpleName),
                     videoId = videoId,
                     cookieNames = cookieNames,
                 )
@@ -173,7 +173,7 @@ class ProbeRunner(
     }
 
     private fun signedBogus(stateRaw: String?): String? {
-        val raw = ProbeReport.json(stateRaw)?.optJSONObject("data")?.optJSONObject("sign")
+        val raw = ProbeAnalyzer.json(stateRaw)?.optJSONObject("data")?.optJSONObject("sign")
             ?.optString("raw")?.takeIf { it.isNotBlank() } ?: return null
         return raw
     }

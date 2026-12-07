@@ -206,7 +206,7 @@ private fun Headline(r: ProbeReport) {
         dark -> Color(0xFFFFB596)
         else -> Color(0xFF8C3A1E)
     }
-    val login = ProbeReport.loginHint(r.cookieNames)
+    val login = ProbeAnalyzer.loginHint(r.cookieNames)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             if (all) "全部通过 ${r.passed}/${r.total}" else "通过 ${r.passed}/${r.total}",

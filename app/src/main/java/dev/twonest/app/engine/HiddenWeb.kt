@@ -109,6 +109,7 @@ class HiddenWeb(context: Context) {
 
     /** 在站点上下文执行脚本，返回值已 unquote（或空串） */
     suspend fun eval(script: String): String {
+        if (destroyed) return ""
         val raw = suspendCancellableCoroutine<String?> { cont ->
             try {
                 web.evaluateJavascript(script) { value ->
@@ -118,7 +119,7 @@ class HiddenWeb(context: Context) {
                 if (cont.isActive) cont.resume(null)
             }
         }
-        return ProbeReport.decode(raw)
+        return ProbeAnalyzer.decode(raw)
     }
 
     /** 等到页面 onPageFinished，或者超时 */
@@ -147,7 +148,11 @@ class HiddenWeb(context: Context) {
         return false
     }
 
+    private var destroyed = false
+
     fun destroy() {
+        if (destroyed) return
+        destroyed = true
         runCatching {
             (web.parent as? ViewGroup)?.removeView(web)
             web.stopLoading()

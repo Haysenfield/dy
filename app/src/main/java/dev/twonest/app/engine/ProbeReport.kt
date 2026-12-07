@@ -46,7 +46,8 @@ data class ProbeReport(
     }
 }
 
-object ProbeReport {
+/** 探针 JSON 的解析与解释。名字避开 ProbeReport，否则和报告数据类重名 */
+object ProbeAnalyzer {
 
     const val TABS_URL = "https://www.douyin.com/discover"
 
