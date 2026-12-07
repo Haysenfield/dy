@@ -7,7 +7,7 @@ for i in $(seq 1 30); do
   RUN=$(rg -o 'actions/runs/[0-9]+","title":"' /tmp/acts.html | head -1 | rg -o '[0-9]+' | head -1)
   CONC=$(rg -o '"conclusion":"WORKFLOW_RUN_CONCLUSION_[A-Z]+"' /tmp/acts.html | head -1)
   echo "run=$RUN $CONC ($i)"
-  case "$CONC" in
+  case $CONC in
     *SUCCESS*) echo DONE_OK; exit 0 ;;
     *FAILURE*)
       curl -sL "https://github.com/Haysenfield/dy/actions/runs/$RUN" -o /tmp/run.html

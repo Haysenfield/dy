@@ -1,0 +1,24 @@
+name: Probe smoke
+
+# SiteScript 里的 JS 是 M1 的命门。真机没在手边时，先在 Node 里桩掉页面把每段脚本跑一遍：
+# 不验证站点，但能挡住语法错误、占位符没替换、字段名对不上这类低级问题。
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/src/main/java/dev/twonest/app/engine/SiteScript.kt'
+      - 'tools/probe-smoke.js'
+      - '.github/workflows/probe-smoke.yml'
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run probe smoke
+        run: node tools/probe-smoke.js
