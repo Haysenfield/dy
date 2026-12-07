@@ -102,6 +102,7 @@ fun ShellApp() {
     var desktopUa by rememberSaveable { mutableStateOf(prefs.desktopUa(app.id, true)) }
     var sheetOpen by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
+    var showProbe by remember { mutableStateOf(false) }
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
     var feedLoading by remember { mutableStateOf(false) }
@@ -234,8 +235,9 @@ fun ShellApp() {
         }
     }
 
-    BackHandler(enabled = canGoBack || showAccount || (isFeedTab && feedMode)) {
+    BackHandler(enabled = canGoBack || showAccount || showProbe || (isFeedTab && feedMode)) {
         when {
+            showProbe -> showProbe = false
             showAccount -> showAccount = false
             isFeedTab && feedMode -> feedMode = false
             else -> tabs.goBack(tab.id)
@@ -404,6 +406,10 @@ fun ShellApp() {
                     sheetOpen = false
                     showAccount = true
                 },
+                onOpenProbe = {
+                    sheetOpen = false
+                    showProbe = true
+                },
                 app = app,
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; prefs.themeMode = it },
@@ -442,6 +448,10 @@ fun ShellApp() {
                 desktopUa = desktopUa,
                 onClose = { showAccount = false },
             )
+        }
+
+        if (showProbe) {
+            ProbeScreen(onClose = { showProbe = false })
         }
     }
 }

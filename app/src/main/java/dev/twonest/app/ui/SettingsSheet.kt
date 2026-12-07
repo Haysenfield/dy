@@ -42,6 +42,7 @@ fun SettingsSheet(
     desktopUa: Boolean,
     onDesktopUa: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
+    onOpenProbe: () -> Unit,
     onOpenInBrowser: () -> Unit,
     onClearSite: () -> Unit,
     onDismiss: () -> Unit,
@@ -102,6 +103,17 @@ fun SettingsSheet(
                     Text("清除 Cookie")
                 }
             }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(onClick = onOpenProbe, modifier = Modifier.weight(1f)) {
+                    Text("M1 接口探针")
+                }
+            }
+            Text(
+                text = "隐藏 WebView 里跑四个接口，打印每步成败与字段样例；原生改造从这里起步",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Text(
                 text = "双栖 0.2.0 · 只做外壳，内容全部由官网渲染 · 非官方应用，与" +

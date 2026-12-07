@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.2.0"
+        versionName = "0.6.0-m1"
     }
 
     // 固定签名：CI 每次构建都用同一把密钥，升级安装不会因签名不一致被拒。
@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.lifecycle.compose)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

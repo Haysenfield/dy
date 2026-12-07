@@ -38,3 +38,51 @@
 - 接口签名与字段随站点更新；隐藏 WebView 的注入脚本是唯一兼容层
 - 视频直链短时效，需在播放前实时解析
 - 未登录时多数接口为空：UI 一律显示原生登录/空态，不再露出网页
+
+---
+
+## M1 实现说明（engine 骨架）
+
+骨架已按上面的路线落地，代码都在 `engine/`，界面只有一页 `ui/ProbeScreen.kt`：
+
+| 文件 | 职责 |
+|---|---|
+| `engine/HiddenWeb.kt` | 1x1 隐藏 WebView。挂进界面（有宿主才不被降频）、移动 UA、`suspend eval()` 在站点上下文跑脚本、等 `onPageFinished` / 等信息流渲染 |
+| `engine/SiteScript.kt` | 所有注入脚本。每个都返回 JSON 字符串；公共前置 `COMMON` 里有 `fetch` 包装、签名核对（`signDatas` 能否复现页面里的 `a_bogus`）、`web_rid` 提取 |
+| `engine/ProbeReport.kt` | 把 JSON 解释成「一行结论 + 证据」；`ProbeReport.text()` 就是要贴回聊天的全文 |
+| `engine/ProbeRunner.kt` | 串起 7 步：打开站点 → 数据源/签名 → 取视频 id → 详情 → 推荐流 → 评论 → 点赞写操作。每步独立成败 |
+| `ui/ProbeScreen.kt` | 设置 → M1 接口探针。打开即跑，顶部状态徽标、每步卡片、复制全文、看原始 JSON |
+
+### 探到的接口（M1 实测前是假设，先锁死路径）
+
+| 探针 | 请求 |
+|---|---|
+| 详情 | `GET /aweme/v1/web/aweme/detail/?aweme_id=…&aid=6383&device_platform=webapp[&a_bogus=…][&web_rid=…]` |
+| 推荐流 | `GET /aweme/v1/web/tab/feed/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=12` |
+| 评论 | `GET /aweme/v1/web/comment/list/?aweme_id=…&cursor=0&count=20&aid=6383` |
+| 点赞写 | `POST /aweme/v1/web/commit/item/digg/?aweme_id=…&type=1&aid=6383` |
+
+全部以站点页面自身为 origin（Cookie、`Referer`、`Origin` 自动带上），不手拼 Cookie、不伪造设备。
+
+### 每步怎么判成败
+
+- **数据源**：`RENDER_DATA` / `__INITIAL_STATE__` / `_SSR_HYDRATED_DATA` 之类在不在、多大、顶层键；顺便报 `web_rid` 和 `signDatas` 能不能复现页面带的 `a_bogus`
+- **视频详情**：有 `aweme_detail` 就算通；`code=0` 但空列表单独提示（风控 / 未登录）；字段里报封面、直链条数、时长、四个计数
+- **推荐流 / 评论**：列表长度 > 0 算通，空的话带上 `status_code`
+- **点赞写**：`status_code=0` 算路由可达。探针会把当前赞态取反一次（默认 `type=1` 单击），点两下就还原
+
+### 离线自测
+
+`tools/probe-smoke.js` 用 Node 桩掉 `fetch`/`document`/`window`，把 `SiteScript.kt` 里的每段 JS 渲染出来跑一遍，
+检查不抛错、字段对得上、请求 URL 长什么样——改脚本先跑它，别每次等真机：
+
+```bash
+node tools/probe-smoke.js
+```
+
+### M1 跑完要拿到的东西
+
+1. 四个探针里哪几个通、各自的 `status_code`
+2. 详情接口到底要不要求 `a_bogus`（对比带/不带，看 `status_code` 与 `filter_list`）
+3. `aweme_detail.video.play_addr` 是否是可直连的 mp4（M3 的 ExoPlayer 直接吃）
+4. 推荐流哪条路由能稳定回列表（`tab/feed` 是首选，失败就换 `feed` 带 `aweme_pc_rec_raw_data`）
