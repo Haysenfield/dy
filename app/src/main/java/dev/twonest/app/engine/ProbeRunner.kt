@@ -47,53 +47,54 @@ class ProbeRunner(
                 withContext(Dispatchers.Main.immediate) { hidden.attachTo(activity) }
                 hidden.load(ProbeAnalyzer.TABS_URL)
                 val loaded = hidden.awaitLoaded("douyin.com", 25_000)
-                val feed = loaded && hidden.awaitFeed(12_000)
                 if (!loaded) {
                     steps += ProbeAnalyzer.failed(
                         "打开站点",
                         "25s 没等到页面结束" + (hidden.lastError?.let { "：$it" } ?: "（无错误回调）"),
                     )
                 } else {
+                    // 页面可能只是「下载 App」落地页：只要 origin 是 douyin.com，接口照样能打
                     steps += ProbeStep(
                         "打开站点",
                         true,
-                        if (feed) "首页已渲染，视频卡片已出现" else "页面已加载但没有视频卡片（风控页/未登录可能）",
+                        if (hidden.awaitFeed(8_000)) "页面已渲染，DOM 里能看到视频卡片" else "页面已加载，但没有视频卡片（落地页 / 未登录）",
                         hidden.lastUrl,
                     )
                 }
 
-                // 2 数据源
+                // 2 数据源与签名
                 step("数据源")
                 stateRaw = runJs(SiteScript.stateScript(), 15_000)
-                val stateStep = ProbeAnalyzer.state(stateRaw)
-                steps += stateStep
+                steps += ProbeAnalyzer.state(stateRaw)
                 cookieNames = ProbeAnalyzer.cookieNames(stateRaw)
                     .ifEmpty { hidden.cookieNames() }
-
-                // 3 视频 id
-                step("取视频 id")
-                val (id, from) = ProbeAnalyzer.pickId(runJs(SiteScript.pickIdScript(), 15_000))
-                videoId = id
-                steps += if (id.isNotBlank()) {
-                    ProbeStep("取视频 id", true, "$id（来源 $from）")
-                } else {
-                    ProbeAnalyzer.failed("取视频 id", "页面上没有 /video/ 链接，也没在 SSR 数据里找到 awemeId")
-                }
-
-                // 签名：从数据源那一步拿到的页面 a_bogus，先直接用
                 val pageBogus = signedBogus(stateRaw)
 
-                // 4 详情
+                // 3 推荐流：实测这是唯一不需要签名的接口，也是原生首页的主数据源
+                step("推荐流")
+                val feedRaw = runJs(SiteScript.feedScript(FEED_URL), 20_000)
+                steps += ProbeAnalyzer.feed(feedRaw)
+
+                // 4 视频 id：优先用推荐流第一条，拿不到再抓 DOM
+                videoId = ProbeAnalyzer.firstId(feedRaw)
+                if (videoId.isBlank()) {
+                    step("取视频 id")
+                    val (id, from) = ProbeAnalyzer.pickId(runJs(SiteScript.pickIdScript(), 15_000))
+                    videoId = id
+                    steps += if (id.isNotBlank()) {
+                        ProbeStep("取视频 id", true, "$id（来源 $from）")
+                    } else {
+                        ProbeAnalyzer.failed("取视频 id", "推荐流为空、DOM 里也没有 /video/ 链接")
+                    }
+                }
+
+                // 5 详情（需要 UIFID/签名，通常就是这里挂）
                 if (videoId.isNotBlank()) {
                     step("视频详情")
                     steps += ProbeAnalyzer.video(runJs(SiteScript.videoScript(videoId, pageBogus), 20_000))
                 } else {
                     steps += ProbeAnalyzer.failed("视频详情", "没有视频 id，跳过")
                 }
-
-                // 5 推荐流
-                step("推荐流")
-                steps += ProbeAnalyzer.feed(runJs(SiteScript.feedScript(FEED_URL), 20_000))
 
                 // 6 评论
                 if (videoId.isNotBlank()) {

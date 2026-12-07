@@ -64,6 +64,13 @@ object ProbeAnalyzer {
         return runCatching { JSONObject(t) }.getOrNull()
     }
 
+    /** optString 在 Android 上会把 JSON null 变成字符串 "null"，这里统一清掉 */
+    private fun s(o: JSONObject?, key: String): String {
+        if (o == null) return ""
+        val v = o.optString(key)
+        return if (v == "null") "" else v
+    }
+
     /** 1. 页面数据源：哪些全局对象在、多大、顶层键 */
     fun state(raw: String?): ProbeStep {
         val o = json(raw)
@@ -72,14 +79,14 @@ object ProbeAnalyzer {
         }
         val d = o.optJSONObject("data") ?: return ProbeStep("页面数据源", false, "返回里没有 data")
         val sources = d.keys().asSequence()
-            .filter { it != "cookies" && it != "path" && it != "hasAcrawler" && it != "sign" && it != "rid" && it != "login" }
+            .filter { it != "cookies" && it != "path" && it != "hasAcrawler" && it != "sign" && it != "rid" && it != "login" && it != "uifid" }
             .toList()
         val cookies = d.optJSONArray("cookies")
         val names = buildList {
             if (cookies != null) for (i in 0 until cookies.length()) add(cookies.optString(i))
         }
         val sign = d.optJSONObject("sign")
-        val signOk = sign != null && sign.optString("raw").isNotBlank() && sign.optBoolean("match", false)
+        val signOk = sign != null && s(sign, "raw").isNotBlank() && sign.optBoolean("match", false)
         val detail = buildList {
             sources.forEach { k ->
                 val s = d.optJSONObject(k) ?: return@forEach
@@ -87,11 +94,13 @@ object ProbeAnalyzer {
                 val keys = buildList { if (top != null) for (i in 0 until minOf(top.length(), 8)) add(top.optString(i)) }
                 add("$k  ${s.optInt("size")}B  [${keys.joinToString(",")}]")
             }
-            add("路径 ${d.optString("path")}  web_rid=${d.optString("rid").ifBlank { "空" }}")
-            add("签名：signDatas=${if (sign?.optString("fn")?.contains("signDatas") == true) "有" else "无"}  " +
-                "可复现=${if (signOk) "是" else "否"}  fn=[${sign?.optJSONArray("fn")?.let { arr -> (0 until minOf(arr.length(), 6)).joinToString(",") { arr.optString(it) } }}]")
-            if (sign != null && sign.optString("raw").isNotBlank()) {
-                add("页面 a_bogus=${sign.optString("raw").take(24)}…  signData=${sign.optString("param").take(24)}…")
+            add("路径 ${s(d, "path")}  web_rid=${s(d, "rid").ifBlank { "空" }}  UIFID=${if (d.optBoolean("uifid")) "有" else "无"}")
+            val fns = sign?.optJSONArray("fn")?.let { arr ->
+                (0 until minOf(arr.length(), 6)).joinToString(",") { arr.optString(it) }
+            }.orEmpty()
+            add("签名：signDatas=${if (fns.contains("signDatas")) "有" else "无"}  可复现=${if (signOk) "是" else "否"}  fn=[$fns]")
+            if (s(sign, "raw").isNotBlank()) {
+                add("页面 a_bogus=${s(sign, "raw").take(24)}…  signData=${s(sign, "param").take(24)}…")
             }
         }.joinToString("\n")
         val ok = sources.isNotEmpty() || (sign != null)
@@ -108,26 +117,29 @@ object ProbeAnalyzer {
         val item = o.optJSONObject("item")
         val sign = o.optJSONObject("sign")
         val detail = buildList {
-            add("http=${req?.optInt("http")}  status_code=$code  msg=${env?.optString("msg").takeIf { !it.isNullOrBlank() && it != "null" } ?: "-"}")
-            if (req?.optString("sample")?.isNotBlank() == true) add("正文片段 ${req.optString("sample").take(120)}")
-            if (sign != null) add("本请求 a_bogus=${sign.optString("param").take(20).ifBlank { "空（没拿到）" }}…")
+            add("http=${req?.optInt("http")}  status_code=$code  msg=${s(env, "msg").ifBlank { "-" }}")
+            if (s(req, "sample").isNotBlank()) add("正文片段 ${s(req, "sample").take(120)}")
+            if (sign != null) add("本请求 a_bogus=${s(sign, "param").take(20).ifBlank { "空（没拿到）" }}…")
             if (item != null) {
                 val author = item.optJSONObject("author")
                 val stats = item.optJSONObject("stats")
                 val urls = item.optJSONArray("urls")
-                add("id=${item.optString("id")}  作者=${author?.optString("name")}  时长=${item.optLong("duration")}ms")
-                add("文案=${item.optString("desc").take(40)}")
-                add("封面=${item.optString("cover").take(48).ifBlank { "无" }}")
+                add("id=${s(item, "id")}  作者=${s(author, "name")}  时长=${item.optLong("duration")}ms")
+                add("文案=${s(item, "desc").take(40)}")
+                add("封面=${s(item, "cover").take(48).ifBlank { "无" }}")
                 add("直链 ${urls?.length() ?: 0} 条${if (urls != null && urls.length() > 0) "，首条 " + urls.optString(0).take(60) + "…" else ""}")
                 add("点赞=${stats?.optLong("like", -1)}  评论=${stats?.optLong("comment", -1)}  收藏=${stats?.optLong("collect", -1)}")
             }
         }.joinToString("\n")
+        val sample = s(req, "sample")
         val verdict = when {
             item != null -> {
                 val fields = listOf("id", "cover", "stats", "urls").filter { item.has(it) }
                 "接口可用，${fields.size}/4 项字段（${fields.joinToString(",")}）"
             }
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}"
             code == 0 -> "code=0 但没有 aweme_detail（可能被过滤或需要登录）"
+            req?.optInt("http") == 200 && sample.isBlank() -> "空响应（签名校验静默拒绝）"
             req?.optInt("http") == 200 -> "http 200 但无数据（status_code=$code）"
             else -> "请求被拒：http=${req?.optInt("http")} code=$code"
         }
@@ -143,15 +155,22 @@ object ProbeAnalyzer {
         val count = o.optInt("count", -1)
         val items = o.optJSONArray("items")
         val detail = buildList {
-            add("http=${req?.optInt("http")}  status_code=${env?.optInt("code", -1)}  msg=${env?.optString("msg").takeIf { !it.isNullOrBlank() && it != "null" } ?: "-"}")
-            if (req?.optString("sample")?.isNotBlank() == true) add("正文片段 ${req.optString("sample").take(120)}")
+            add("http=${req?.optInt("http")}  status_code=${env?.optInt("code", -1)}  msg=${s(env, "msg").ifBlank { "-" }}")
+            if (s(req, "sample").isNotBlank()) add("正文片段 ${s(req, "sample").take(120)}")
             add("列表长度 $count")
             if (items != null) for (i in 0 until minOf(items.length(), 3)) {
                 val it = items.optJSONObject(i) ?: continue
-                add("· ${it.optString("id")} 赞${it.optLong("like", -1)} ${it.optString("desc").take(30)}")
+                add("· ${s(it, "id")} 赞${it.optLong("like", -1)} ${s(it, "desc").take(30)}")
             }
         }.joinToString("\n")
-        return ProbeStep("推荐流", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, decode(raw))
+        val sample = s(req, "sample")
+        val verdict = when {
+            count > 0 -> "拿到 $count 条，字段完整可直接渲染原生信息流"
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60)}"
+            sample.isNotBlank() -> "正文不是 JSON：${sample.take(60)}"
+            else -> "空列表（code=${env?.optInt("code", -1)}）"
+        }
+        return ProbeStep("推荐流", count > 0, verdict, detail, decode(raw))
     }
 
     /** 4. comments */
@@ -164,13 +183,20 @@ object ProbeAnalyzer {
         val items = o.optJSONArray("items")
         val detail = buildList {
             add("http=${req?.optInt("http")}  status_code=${env?.optInt("code", -1)}  cursor=${o.optLong("cursor", -1)}  has_more=${o.optBoolean("hasMore")}")
-            if (req?.optString("sample")?.isNotBlank() == true) add("正文片段 ${req.optString("sample").take(120)}")
+            if (s(req, "sample").isNotBlank()) add("正文片段 ${s(req, "sample").take(120)}")
             if (items != null) for (i in 0 until minOf(items.length(), 3)) {
                 val it = items.optJSONObject(i) ?: continue
-                add("· ${it.optString("user")}：${it.optString("text").take(30)}（赞${it.optLong("like", -1)}）")
+                add("· ${s(it, "user")}：${s(it, "text").take(30)}（赞${it.optLong("like", -1)}）")
             }
         }.joinToString("\n")
-        return ProbeStep("评论", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, decode(raw))
+        val sample = s(req, "sample")
+        val verdict = when {
+            count > 0 -> "拿到 $count 条"
+            req?.optInt("http") == 200 && sample.isBlank() -> "空响应：多半被签名校验静默拒绝（要 a_bogus / UIFID）"
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60)}"
+            else -> "空（code=${env?.optInt("code", -1)}）"
+        }
+        return ProbeStep("评论", count > 0, verdict, detail, decode(raw))
     }
 
     /** 5. 写操作：只验证路由与鉴权，结果按服务端原话解释 */
@@ -180,17 +206,20 @@ object ProbeAnalyzer {
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
         val code = env?.optInt("code", -1) ?: -1
-        val msg = env?.optString("msg").takeIf { !it.isNullOrBlank() && it != "null" }.orEmpty()
+        val msg = s(env, "msg")
         val sign = o.optJSONObject("sign")
         val detail = buildList {
             add("http=${req?.optInt("http")}  status_code=$code  msg=${msg.ifBlank { "-" }}")
-            if (req?.optString("sample")?.isNotBlank() == true) add("正文片段 ${req.optString("sample").take(120)}")
-            if (sign != null) add("a_bogus=${sign.optString("param").take(20).ifBlank { "空" }}…")
+            if (s(req, "sample").isNotBlank()) add("正文片段 ${s(req, "sample").take(120)}")
+            if (sign != null) add("a_bogus=${s(sign, "param").take(20).ifBlank { "空" }}…")
         }.joinToString("\n")
         val ok = code == 0
+        val sample = s(req, "sample")
         val verdict = when {
             ok -> "路由可达，服务端接受（再点一次会还原点赞）"
             msg.isNotBlank() -> "服务端拒绝：$msg"
+            req?.optInt("http") == 403 -> "403 被拦：${sample.take(60).ifBlank { "无正文" }}（写接口要签名与登录态）"
+            req?.optInt("http") == 200 && sample.isBlank() -> "空响应（签名校验静默拒绝）"
             req?.optInt("http") == 200 -> "http 200 但 code=$code"
             else -> "被拒：http=${req?.optInt("http")}"
         }
@@ -201,9 +230,13 @@ object ProbeAnalyzer {
     fun failed(name: String, verdict: String, raw: String? = null): ProbeStep =
         ProbeStep(name, false, verdict, raw = if (raw.isNullOrBlank()) "" else decode(raw))
 
+    /** 推荐流里第一条的 id：详情/评论探针都用它，省一次 DOM 抓取 */
+    fun firstId(raw: String?): String =
+        s(json(raw)?.optJSONArray("items")?.optJSONObject(0), "id")
+
     fun pickId(raw: String?): Pair<String, String> {
         val o = json(raw) ?: return "" to ""
-        return o.optString("id") to o.optString("from")
+        return s(o, "id") to s(o, "from")
     }
 
     /** 从状态脚本里挖 cookie 名，报告表头要用 */

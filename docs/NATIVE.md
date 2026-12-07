@@ -86,3 +86,29 @@ node tools/probe-smoke.js
 2. 详情接口到底要不要求 `a_bogus`（对比带/不带，看 `status_code` 与 `filter_list`）
 3. `aweme_detail.video.play_addr` 是否是可直连的 mp4（M3 的 ExoPlayer 直接吃）
 4. 推荐流哪条路由能稳定回列表（`tab/feed` 是首选，失败就换 `feed` 带 `aweme_pc_rec_raw_data`）
+
+---
+
+## M1 实测结论（2026-12-07，浏览器同源验证）
+
+在 `www.douyin.com` 页面上下文里直接 fetch（匿名、无签名），逐条结果：
+
+| 接口 | 结果 | 说明 |
+|---|---|---|
+| `GET /aweme/v1/web/tab/feed/?device_platform=webapp&aid=6383&channel=channel_pc_web&count=12` | **200，190–250 KB** | `aweme_list` 每项含 `desc` / `author.nickname+sec_uid` / `video.cover.url_list` / `video.play_addr.url_list` / `video.bit_rate[]`（1080p、720p 各一条）/ `video.duration` / `statistics.{digg,comment,collect,share}`。**不需要 a_bogus** |
+| `GET /aweme/v1/web/aweme/detail/?aweme_id=…` | **403** `Blocked by ArgusSecurityPlugin Uifid Not Found` | 需要页面里 webmssdk 写下的 `UIFID` Cookie + 签名 |
+| `GET /aweme/v1/web/comment/list/?aweme_id=…` | **200 但空正文** | 被签名校验静默拒绝（不是 4xx，靠正文为空判断） |
+| `POST /aweme/v1/web/commit/item/digg/` | **403** `blocked` | 写接口必须签名 + 登录态 |
+
+直接推论（M2/M3 按这个走）：
+
+1. **原生首页/视频页的数据全部来自 `tab/feed`**：封面、文案、作者、四个计数、时长、直链一次到位，
+   不需要 `aweme/detail`，也就绕开了 UIFID 这一关。
+2. **播放**：`video.play_addr.url_list[0]` 就是 mp4（约 2 小时过期），ExoPlayer 可直接播；
+   不稳时按 `bit_rate[]` 从高到低挑。请求带 `Referer: https://www.douyin.com/` 更保险。
+3. **评论**：必须拿到签名。判定点在「页面里 webmssdk 有没有 boot 起来」——
+   M1 的数据源探针会报 `UIFID=有/无` 与 `signDatas` 是否可复现；
+   只有这两样都在，评论/点赞才可能通。真机上登录后进入 `/discover` 时通常就有。
+4. **落地页也能打接口**：即使站点只给「下载 App」页（本次浏览器就是），
+   只要文档 origin 是 douyin.com，`tab/feed` 依然 200。探针的「打开站点」步骤因此只判 origin 与加载完成。
+5. 顺序上把 **推荐流** 提到详情之前：它先跑通，还能顺便给出 probe 用的视频 id（`aweme_list[0].aweme_id`）。

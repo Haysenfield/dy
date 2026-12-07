@@ -109,6 +109,7 @@ object SiteScript {
       out['path'] = location.pathname;
       out['hasAcrawler'] = !!(window.byted_acrawler || window._webmssdk);
       out['rid'] = getRid();
+      out['uifid'] = /(?:^|; )UIFID=/.test(document.cookie || '');
       out['sign'] = signInfo(getAid() + '&device_platform=webapp&aid=6383');
       out['login'] = (function(){
         try { return {avatar: !!document.querySelector('[data-e2e="user-avatar"]')}; }
