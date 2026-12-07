@@ -1,5 +1,6 @@
 package dev.twonest.app.ui
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.view.View
@@ -27,6 +28,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,7 +61,10 @@ import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
 import dev.twonest.app.Prefs
 import dev.twonest.app.web.AppProfile
+import androidx.core.view.WindowCompat
 import dev.twonest.app.web.Apps
+import dev.twonest.app.web.FeedCard
+import dev.twonest.app.web.FeedScript
 import dev.twonest.app.web.BrowserTabs
 import dev.twonest.app.web.FileChooserBridge
 import dev.twonest.app.web.TabSpec
@@ -85,6 +91,11 @@ fun ShellApp() {
     var desktopUa by rememberSaveable { mutableStateOf(prefs.desktopUa(app.id, true)) }
     var sheetOpen by remember { mutableStateOf(false) }
     var showAccount by remember { mutableStateOf(false) }
+    var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
+    var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
+    var feedLoading by remember { mutableStateOf(false) }
+    var feedTabIndex by rememberSaveable { mutableStateOf(2) } // 默认「推荐」
+    var dual by rememberSaveable { mutableStateOf(true) }
     var query by rememberSaveable { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
@@ -94,6 +105,28 @@ fun ShellApp() {
     val collected = remember { mutableStateMapOf<String, Boolean>() }
 
     val tab: TabSpec = app.tabs[tabIndex.coerceIn(0, app.tabs.lastIndex)]
+    val isFeedTab = tab.id == "dy_feed"
+
+    fun extractFeed() {
+        feedLoading = true
+        tabs.runJs("dy_feed", FeedScript.EXTRACT) { raw ->
+            val cards = FeedScript.parse(raw)
+            if (cards.isNotEmpty()) feedItems = cards
+            feedLoading = false
+        }
+    }
+
+    fun selectFeedTab(index: Int) {
+        feedTabIndex = index
+        feedMode = false
+        feedLoading = true
+        tabs.navigate("dy_feed", FeedScript.TABS[index].url)
+        // SPA 切板块不一定触发 onPageFinished，补一次延时提取
+        tabs.view("dy_feed")?.postDelayed({ extractFeed() }, 2600)
+    }
+
+    val activity = LocalContext.current as? Activity
+    val rootView = LocalView.current
 
     fun shareUrl(target: String) {
         runCatching {
@@ -157,6 +190,12 @@ fun ShellApp() {
     SideEffect {
         tabs.onUrlChanged = { url = it }
         tabs.onHistoryChanged = { canGoBack = it }
+        tabs.onPageFinished = { id ->
+            if (id == "dy_feed") {
+                extractFeed()
+                tabs.runJs("dy_feed", FeedScript.DARK_CSS)
+            }
+        }
         tabs.fileChooser = chooser
         tabs.adFilter = adFilter
         chooser.launch = { intent -> filePicker.launch(intent) }
@@ -176,8 +215,12 @@ fun ShellApp() {
         }
     }
 
-    BackHandler(enabled = canGoBack || showAccount) {
-        if (showAccount) showAccount = false else tabs.goBack(tab.id)
+    BackHandler(enabled = canGoBack || showAccount || (isFeedTab && feedMode)) {
+        when {
+            showAccount -> showAccount = false
+            isFeedTab && feedMode -> feedMode = false
+            else -> tabs.goBack(tab.id)
+        }
     }
 
     val dark = when (themeMode) {
@@ -186,12 +229,21 @@ fun ShellApp() {
         else -> isSystemInDarkTheme()
     }
 
+    LaunchedEffect(tab.id, dark) {
+        // 刷视频页 / 深色主题下，状态栏与导航栏图标反过来
+        val window = activity?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, rootView).apply {
+            isAppearanceLightStatusBars = !(isFeedTab || dark)
+            isAppearanceLightNavigationBars = !(isFeedTab || dark)
+        }
+    }
+
     TwoNestTheme(darkTheme = dark, expressiveMotion = expressive) {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = if (isFeedTab) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
             bottomBar = {
                 Column {
-                    if (tab.showActions) {
+                    if (tab.showActions && !isFeedTab) {
                         ActionBar(
                             liked = liked[tab.id] == true,
                             collected = collected[tab.id] == true,
@@ -202,6 +254,7 @@ fun ShellApp() {
                         app = app,
                         selected = tabIndex.coerceIn(0, app.tabs.lastIndex),
                         onSelect = { tabIndex = it },
+                        dark = isFeedTab,
                     )
                 }
             },
@@ -210,7 +263,7 @@ fun ShellApp() {
                 // 所有建过的 WebView 都留在组合里，靠 visibility 切换：
                 // 反复 detach/attach 会重建合成层，滚动位置和视频状态都不稳。
                 tabs.views.forEach { (id, view) ->
-                    val active = id == tab.id
+                    val active = id == tab.id && !(isFeedTab && !feedMode)
                     key(id) {
                         AndroidView(
                             factory = { view },
@@ -219,13 +272,60 @@ fun ShellApp() {
                                 .padding(top = if (tab.searchable) SEARCH_DOCK_HEIGHT else 0.dp),
                             update = { webView ->
                                 webView.visibility = if (active) View.VISIBLE else View.GONE
-                                if (active) webView.onResume() else webView.onPause()
+                                // 刷视频的原生流下面藏着同一个 WebView，保持 resume 才能继续加载/提取
+                                if (id == tab.id) webView.onResume() else webView.onPause()
                             },
                         )
                     }
                 }
 
-                if (tab.searchable) {
+                if (isFeedTab) {
+                    if (feedMode) {
+                        Surface(
+                            onClick = { feedMode = false },
+                            shape = CircleShape,
+                            color = Color(0xCC17171C),
+                            contentColor = Color.White,
+                            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                        ) {
+                            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.Back, contentDescription = "回到视频流")
+                            }
+                        }
+                        FloatingTools(
+                            onRefresh = { tabs.reload(tab.id) },
+                            onBack = { tabs.goBack(tab.id) },
+                            onMore = { sheetOpen = true },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        )
+                        SideRail(
+                            liked = liked[tab.id] == true,
+                            collected = collected[tab.id] == true,
+                            onAction = { perform(it) },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 8.dp, bottom = 72.dp),
+                        )
+                    } else {
+                        FeedBoard(
+                            items = feedItems,
+                            loading = feedLoading,
+                            dual = dual,
+                            selectedTab = feedTabIndex,
+                            onTab = { selectFeedTab(it) },
+                            onToggleDual = { dual = !dual },
+                            onRefresh = { tabs.reload("dy_feed") },
+                            onOpen = { card ->
+                                feedMode = true
+                                tabs.navigate("dy_feed", card.url)
+                            },
+                            onOpenWeb = {
+                                feedMode = true
+                                tabs.navigate("dy_feed", FeedScript.TABS[feedTabIndex].url)
+                            },
+                        )
+                    }
+                } else if (tab.searchable) {
                     SearchDock(
                         query = query,
                         onQuery = { query = it },
@@ -248,7 +348,7 @@ fun ShellApp() {
                 }
 
                 val percent = tabs.progress[tab.id] ?: 0
-                if (percent < 100) {
+                if (percent < 100 && !(isFeedTab && !feedMode)) {
                     LinearWavyProgressIndicator(
                         progress = { percent / 100f },
                         modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
@@ -308,11 +408,16 @@ fun ShellApp() {
 private val SEARCH_DOCK_HEIGHT = 64.dp
 
 @Composable
-private fun BottomNav(app: AppProfile, selected: Int, onSelect: (Int) -> Unit) {
-    // 普通 M3 底部导航：贴底、满宽、不悬浮
+private fun BottomNav(
+    app: AppProfile,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    dark: Boolean = false,
+) {
+    // 普通 M3 底部导航：贴底、满宽、不悬浮；刷视频页切深色
     NavigationBar(
-        // 与页面同色，避免内容与底栏之间出现一条浅色缝
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (dark) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
     ) {
         app.tabs.forEachIndexed { i, item ->
             NavigationBarItem(
@@ -320,8 +425,80 @@ private fun BottomNav(app: AppProfile, selected: Int, onSelect: (Int) -> Unit) {
                 onClick = { onSelect(i) },
                 icon = { Icon(AppIcons.of(item.icon), contentDescription = item.label) },
                 label = { Text(item.label, maxLines = 1) },
+                colors = if (dark) {
+                    NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.White,
+                        selectedTextColor = Color.White,
+                        indicatorColor = Color(0x33FE2C55),
+                        unselectedIconColor = Color(0xFF8A8A93),
+                        unselectedTextColor = Color(0xFF8A8A93),
+                    )
+                } else {
+                    NavigationBarItemDefaults.colors()
+                },
             )
         }
+    }
+}
+
+/** 官方样式的右侧操作栏：点赞 / 收藏 / 评论 / 分享。 */
+@Composable
+private fun SideRail(
+    liked: Boolean,
+    collected: Boolean,
+    onAction: (WebAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        RailAction(
+            icon = if (liked) AppIcons.HeartFilled else AppIcons.Heart,
+            label = "点赞",
+            active = liked,
+            activeTint = Color(0xFFFF2D55),
+        ) { onAction(WebAction.Like) }
+        RailAction(
+            icon = if (collected) AppIcons.StarFilled else AppIcons.Star,
+            label = "收藏",
+            active = collected,
+            activeTint = Color(0xFFFFC83D),
+        ) { onAction(WebAction.Collect) }
+        RailAction(AppIcons.Comment, "评论") { onAction(WebAction.Comment) }
+        RailAction(AppIcons.Share, "分享") { onAction(WebAction.Share) }
+    }
+}
+
+@Composable
+private fun RailAction(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    activeTint: Color? = null,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color(0x99000000),
+            contentColor = if (active && activeTint != null) activeTint else Color.White,
+            modifier = Modifier.size(46.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+            }
+        }
+        Spacer(Modifier.size(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+        )
     }
 }
 

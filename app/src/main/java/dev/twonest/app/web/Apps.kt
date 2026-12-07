@@ -131,7 +131,7 @@ object Apps {
             TabSpec(
                 id = "dy_feed",
                 label = "刷视频",
-                url = "https://www.douyin.com/",
+                url = "https://www.douyin.com/?recommend=1",
                 icon = TabIcon.Play,
                 css = AD_CSS + FULL_BLEED_CSS,
                 js = SWIPE_JS,

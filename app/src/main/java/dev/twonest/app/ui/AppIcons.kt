@@ -160,6 +160,20 @@ object AppIcons {
         )
     }
 
+    val Grid: ImageVector by lazy {
+        icon(
+            "Grid",
+            "M3,3h8v8H3zM13,3h8v8h-8zM3,13h8v8H3zM13,13h8v8h-8z",
+        )
+    }
+
+    val Stream: ImageVector by lazy {
+        icon(
+            "Stream",
+            "M3,4h18v7H3zM3,13h18v7H3z",
+        )
+    }
+
     val Share: ImageVector by lazy {
         icon(
             "Share",

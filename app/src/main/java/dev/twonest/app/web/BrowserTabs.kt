@@ -36,6 +36,7 @@ class BrowserTabs(private val context: Context) {
     var fileChooser: FileChooserBridge? = null
     var onUrlChanged: ((String) -> Unit)? = null
     var onHistoryChanged: ((Boolean) -> Unit)? = null
+    var onPageFinished: ((String) -> Unit)? = null
 
     /** 广告过滤开关，运行时可变；改完之后由 UI 调 [reinject] */
     var adFilter: Boolean = true
@@ -165,6 +166,7 @@ class BrowserTabs(private val context: Context) {
                 inject(view, tab) // SPA 换页会重建 <head>，这里补一次
                 onUrlChanged?.invoke(url)
                 onHistoryChanged?.invoke(view.canGoBack())
+                onPageFinished?.invoke(tab.id)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
