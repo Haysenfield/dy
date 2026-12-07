@@ -44,29 +44,36 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.twonest.app.engine.ProbeReport
 import dev.twonest.app.engine.ProbeRunner
 import dev.twonest.app.engine.ProbeStep
 
 /**
- * M1 探针页：一条链跑完四个接口，每步一行结论，长按/点按钮复制全文。
- * 打开即跑；跑完把文本放进剪贴板按钮里，方便贴回聊天。
- * 页面上那个 1x1 的 AndroidView 就是唯一的 WebView —— 它必须有宿主才不会被降频。
+ * M1 探针页：一条链跑完四个接口，每步一行结论，复制全文贴回聊天。
+ * 打开即跑。隐藏 WebView 由 [ProbeRunner] 挂到 decorView（全屏、透明、不截触摸）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProbeScreen(onClose: () -> Unit) {
     val context = LocalContext.current
-    val runner = remember { ProbeRunner(context) }
+    val activity = remember(context) { context.findActivity() }
+    if (activity == null) {
+        Scaffold { inner ->
+            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
+                Text("拿不到 Activity，探针跑不了")
+            }
+        }
+        return
+    }
+    val runner = remember(activity) { ProbeRunner(activity) }
     val report by runner.report.collectAsStateWithLifecycle()
     val progress by runner.progress.collectAsStateWithLifecycle()
     var showRaw by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { runner.start() }
-    DisposableEffect(Unit) {
+    LaunchedEffect(runner) { runner.start() }
+    DisposableEffect(runner) {
         onDispose { runner.dispose() }
     }
 
@@ -90,17 +97,7 @@ fun ProbeScreen(onClose: () -> Unit) {
         },
     ) { inner ->
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            // 隐藏 WebView 的宿主：1x1、透明、在角落
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.FrameLayout(ctx).also { holder ->
-                        holder.alpha = 0f
-                        runner.bindHost(holder)
-                    }
-                },
-                modifier = Modifier.size(1.dp).align(Alignment.BottomEnd),
-            )
-
+            // 隐藏 WebView 由 runner 挂到 decorView（全屏、透明、不吃触摸），这里不用占位
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -290,4 +287,14 @@ private fun probeLoginHint(names: List<String>): String {
     val keys = listOf("sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_csrf_token", "odin_tt")
     val hit = keys.filter { k -> names.any { it.equals(k, ignoreCase = true) } }
     return if (hit.isEmpty()) "未登录（Cookie 里没有 sessionid/sid_tt）" else "已登录迹象：${hit.joinToString(", ")}"
+}
+
+/** Compose 的 LocalContext 可能是 ContextWrapper，往上找真正的 Activity */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return c as? android.app.Activity
 }

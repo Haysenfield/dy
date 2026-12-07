@@ -1,6 +1,5 @@
 package dev.twonest.app.engine
 
-import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -20,11 +20,11 @@ import kotlinx.coroutines.withTimeout
  * 这里不做 UI，报告交给 [ProbeReport] 解释；UI 只看 [ProbeRunner.report]。
  */
 class ProbeRunner(
-    private val context: Context,
+    private val activity: android.app.Activity,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
 
-    private val hidden = HiddenWeb(context)
+    private val hidden = HiddenWeb(activity)
     private var job: Job? = null
 
     val report = kotlinx.coroutines.flow.MutableStateFlow<ProbeReport?>(null)
@@ -32,9 +32,9 @@ class ProbeRunner(
 
     val isRunning: Boolean get() = job?.isActive == true
 
-    /** 把隐藏 WebView 挂进界面（1x1），保证它有可见文档的优先级 */
+    /** 跑一整条链；正在跑的时候再来一次就是重跑 */
     fun start() {
-        if (isRunning) return
+        job?.cancel()
         report.value = null
         job = scope.launch {
             val t0 = SystemClock.elapsedRealtime()
@@ -44,6 +44,7 @@ class ProbeRunner(
             var stateRaw: String? = null
 
             try {
+                withContext(Dispatchers.Main.immediate) { hidden.attachTo(activity) }
                 hidden.load(ProbeAnalyzer.TABS_URL)
                 val loaded = hidden.awaitLoaded("douyin.com", 25_000)
                 val feed = loaded && hidden.awaitFeed(12_000)
@@ -146,19 +147,6 @@ class ProbeRunner(
     }
 
     // ------------------------------------------------------------------ 内部
-
-    private val hostHolder = android.widget.FrameLayout(context).apply {
-        layoutParams = android.view.ViewGroup.LayoutParams(1, 1)
-    }
-
-    /** 界面把容器交给这里：容器只用来挂 1x1 的宿主，不参与任何布局 */
-    fun bindHost(container: android.view.ViewGroup) {
-        container.removeAllViews()
-        (hidden.web.parent as? android.view.ViewGroup)?.removeView(hidden.web)
-        hostHolder.addView(hidden.web, android.view.ViewGroup.LayoutParams(1, 1))
-        container.addView(hostHolder, android.view.ViewGroup.LayoutParams(1, 1))
-        hidden.attach(hostHolder)
-    }
 
     private fun step(name: String) {
         progress.value = name

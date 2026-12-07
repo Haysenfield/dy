@@ -1,11 +1,12 @@
 package dev.twonest.app.engine
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.os.Build
-import android.util.DisplayMetrics
-import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -20,8 +21,8 @@ import kotlin.coroutines.resume
  * 1. 维持 douyin.com 的登录态（Cookie 由 CookieManager 统一管理）
  * 2. 在站点上下文里执行脚本，生成接口需要的签名参数（a_bogus 等）
  *
- * 所有原生页面都不应该把它挂到界面上。[attach] 只是给它一个宿主，
- * 保证页面被当成「可见文档」跑起来（后台 WebView 会被降频，定时器与渲染都停）。
+ * 它必须挂在真实的窗口层级里（[attachTo] 挂到 decorView，全屏尺寸、alpha 0、不吃触摸），
+ * 否则会被当成后台页面降频，定时器、监控与 DOM 渲染都不按时跑。
  */
 @SuppressLint("SetJavaScriptEnabled")
 class HiddenWeb(context: Context) {
@@ -37,8 +38,15 @@ class HiddenWeb(context: Context) {
 
     val web: WebView by lazy { create() }
 
-    private fun create(): WebView = WebView(app).apply {
-        settings.apply {
+    /** 不吃触摸的 WebView：dispatchTouchEvent 返回 false，事件回落到下面的 Compose 内容 */
+    private class PassiveWebView(context: Context) : WebView(context) {
+        override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
+    }
+
+    private fun create(): WebView {
+        // 注意：这里不能引用 web 属性（lazy 正在初始化它），只能用局部变量
+        val view = PassiveWebView(app)
+        view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -50,46 +58,49 @@ class HiddenWeb(context: Context) {
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(web, true)
+            setAcceptThirdPartyCookies(view, true)
         }
-        webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) {
+        view.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(w: WebView, url: String) {
                 lastUrl = url
                 lastError = null
             }
 
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            override fun onReceivedError(
+                w: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
                 if (request.isForMainFrame) {
                     lastError = "${request.url} → ${error.errorCode} ${error.description}"
                 }
             }
         }
-        layoutParams = ViewGroup.LayoutParams(1, 1)
-        setOnTouchListener { _, _ -> true }
+        view.layoutParams = ViewGroup.LayoutParams(1, 1)
+        return view
     }
 
-    /** 给 WebView 一个宿主 + 让它按移动端宽度布局（不设，站点会按 980px 桌面排） */
-    fun attach(host: ViewGroup) {
-        val lp = ViewGroup.LayoutParams(1, 1)
-        if (web.parent == null) host.addView(web, lp)
-        val dm: DisplayMetrics = app.resources.displayMetrics
+    /**
+     * 挂到窗口上：全屏尺寸（站点按 device-width 排版，尺寸太小时它不渲染列表）、
+     * alpha 0（看不见）、PassiveWebView（不截触摸）。
+     */
+    fun attachTo(activity: Activity) {
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        if (web.parent === decor) return
+        (web.parent as? ViewGroup)?.removeView(web)
         web.settings.apply {
             useWideViewPort = true
             loadWithOverviewMode = true
             defaultFontSize = 16
         }
-        web.layoutParams = ViewGroup.LayoutParams(dm.widthPixels, dm.heightPixels.coerceAtLeast(1))
-        web.measure(
-            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+        web.alpha = 0f
+        web.isFocusable = false
+        web.isFocusableInTouchMode = false
+        val dm = activity.resources.displayMetrics
+        decor.addView(
+            web,
+            FrameLayout.LayoutParams(dm.widthPixels, dm.heightPixels),
         )
-        web.layout(0, 0, dm.widthPixels, dm.heightPixels)
-    }
-
-    /** 强制给宿主一个尺寸（Activity 的 root 下挂 1x1 也行，但尺寸越接近真机越稳） */
-    fun ensureWindow(width: Int, height: Int) {
-        if (width <= 0 || height <= 0) return
-        web.layout(0, 0, width, height)
     }
 
     fun load(url: String) {
