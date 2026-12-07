@@ -31,8 +31,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -286,8 +289,9 @@ fun ShellApp() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(top = when {
-                                    tab.searchable -> SEARCH_DOCK_HEIGHT
-                                    tab.id == "dy_msg" || tab.id == "dy_me" -> PAGE_HEADER_HEIGHT
+                                    tab.searchable -> SEARCH_DOCK_HEIGHT + SEARCH_TOP_BAR
+                                    tab.id == "dy_msg" || tab.id == "dy_me" ->
+                                        TopAppBarDefaults.MediumFlexibleAppBarWithSubtitleExpandedHeight
                                     else -> 0.dp
                                 }),
                             update = { webView ->
@@ -335,23 +339,44 @@ fun ShellApp() {
                         )
                     }
                 } else if (tab.searchable) {
-                    SearchDock(
-                        query = query,
-                        onQuery = { query = it },
-                        onSubmit = {
-                            val q = query.trim()
-                            if (q.isNotEmpty()) {
-                                tab.searchUrl?.invoke(q)?.let { tabs.navigate(tab.id, it) }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        TopAppBar(
+                            title = { Text("搜索") },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                            ),
+                        )
+                        SearchDock(
+                            query = query,
+                            onQuery = { query = it },
+                            onSubmit = {
+                                val q = query.trim()
+                                if (q.isNotEmpty()) {
+                                    tab.searchUrl?.invoke(q)?.let { tabs.navigate(tab.id, it) }
+                                }
+                            },
+                            onMore = { sheetOpen = true },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                } else if (tab.id == "dy_msg" || tab.id == "dy_me") {
+                    MediumFlexibleTopAppBar(
+                        title = { Text(if (tab.id == "dy_msg") "消息" else "我") },
+                        subtitle = {
+                            Text(if (tab.id == "dy_msg") "私信与通知" else "主页、喜欢与收藏")
+                        },
+                        actions = {
+                            IconButton(onClick = { sheetOpen = true }) {
+                                Icon(AppIcons.More, contentDescription = "设置")
                             }
                         },
-                        onMore = { sheetOpen = true },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                } else if (tab.id == "dy_msg" || tab.id == "dy_me") {
-                    PageHeader(
-                        title = if (tab.id == "dy_msg") "消息" else "我",
-                        subtitle = if (tab.id == "dy_msg") "私信与通知" else "主页、喜欢与收藏",
-                        onMore = { sheetOpen = true },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 } else {
@@ -422,41 +447,7 @@ fun ShellApp() {
 }
 
 private val SEARCH_DOCK_HEIGHT = 64.dp
-private val PAGE_HEADER_HEIGHT = 78.dp
-
-@Composable
-private fun PageHeader(
-    title: String,
-    subtitle: String,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth().height(PAGE_HEADER_HEIGHT),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(start = 20.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onMore) {
-                Icon(AppIcons.More, contentDescription = "设置")
-            }
-        }
-    }
-}
+private val SEARCH_TOP_BAR = 64.dp
 
 @Composable
 private fun BottomNav(
