@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.util.DisplayMetrics
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -34,7 +35,9 @@ class HiddenWeb(context: Context) {
     @Volatile var lastError: String? = null
         private set
 
-    val web: WebView = WebView(app).apply {
+    val web: WebView by lazy { create() }
+
+    private fun create(): WebView = WebView(app).apply {
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -115,7 +118,7 @@ class HiddenWeb(context: Context) {
                 if (cont.isActive) cont.resume(null)
             }
         }
-        return ProbeReport.unquote(raw)
+        return ProbeReport.decode(raw)
     }
 
     /** 等到页面 onPageFinished，或者超时 */

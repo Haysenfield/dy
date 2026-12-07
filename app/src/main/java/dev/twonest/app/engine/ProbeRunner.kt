@@ -173,7 +173,7 @@ class ProbeRunner(
     }
 
     private fun signedBogus(stateRaw: String?): String? {
-        val raw = ProbeReport.obj(stateRaw)?.optJSONObject("data")?.optJSONObject("sign")
+        val raw = ProbeReport.json(stateRaw)?.optJSONObject("data")?.optJSONObject("sign")
             ?.optString("raw")?.takeIf { it.isNotBlank() } ?: return null
         return raw
     }

@@ -51,21 +51,21 @@ object ProbeReport {
     const val TABS_URL = "https://www.douyin.com/discover"
 
     /** 站点脚本返回的 JSON 一律是字符串字面量，先还原 */
-    fun unquote(raw: String?): String {
+    fun decode(raw: String?): String {
         val t = raw?.trim().orEmpty()
         if (t.length < 2 || !t.startsWith("\"") || !t.endsWith("\"")) return t
         return runCatching { (JSONTokener(t).nextValue() as? String) ?: t }.getOrDefault(t)
     }
 
-    fun obj(raw: String?): JSONObject? {
-        val t = unquote(raw)
+    fun json(raw: String?): JSONObject? {
+        val t = decode(raw)
         if (t.isBlank() || t == "null") return null
         return runCatching { JSONObject(t) }.getOrNull()
     }
 
     /** 1. 页面数据源：哪些全局对象在、多大、顶层键 */
     fun state(raw: String?): ProbeStep {
-        val o = obj(raw)
+        val o = json(raw)
         if (o == null || !o.optBoolean("ok")) {
             return ProbeStep("页面数据源", false, "脚本没有返回结果（页面没加载完或注入了空脚本）", raw = raw.orEmpty())
         }
@@ -94,12 +94,12 @@ object ProbeReport {
             }
         }.joinToString("\n")
         val ok = sources.isNotEmpty() || (sign != null)
-        return ProbeStep("页面数据源", ok, if (ok) "拿到 ${sources.size} 个数据源" else "一个数据都没抓到", detail, unquote(raw))
+        return ProbeStep("页面数据源", ok, if (ok) "拿到 ${sources.size} 个数据源" else "一个数据都没抓到", detail, decode(raw))
     }
 
     /** 2. video detail：接口通不通、带不带签名、结构对不对 */
     fun video(raw: String?): ProbeStep {
-        val o = obj(raw)
+        val o = json(raw)
         if (o == null || !o.optBoolean("ok")) return ProbeStep("视频详情", false, "脚本没有返回结果", raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
@@ -130,12 +130,12 @@ object ProbeReport {
             req?.optInt("http") == 200 -> "http 200 但无数据（status_code=$code）"
             else -> "请求被拒：http=${req?.optInt("http")} code=$code"
         }
-        return ProbeStep("视频详情", item != null, verdict, detail, unquote(raw))
+        return ProbeStep("视频详情", item != null, verdict, detail, decode(raw))
     }
 
     /** 3. feed：换地址试一个列表接口 */
     fun feed(raw: String?): ProbeStep {
-        val o = obj(raw)
+        val o = json(raw)
         if (o == null || !o.optBoolean("ok")) return ProbeStep("推荐流", false, "脚本没有返回结果", raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
@@ -150,12 +150,12 @@ object ProbeReport {
                 add("· ${it.optString("id")} 赞${it.optLong("like", -1)} ${it.optString("desc").take(30)}")
             }
         }.joinToString("\n")
-        return ProbeStep("推荐流", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, unquote(raw))
+        return ProbeStep("推荐流", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, decode(raw))
     }
 
     /** 4. comments */
     fun comments(raw: String?): ProbeStep {
-        val o = obj(raw)
+        val o = json(raw)
         if (o == null || !o.optBoolean("ok")) return ProbeStep("评论", false, "脚本没有返回结果", raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
@@ -169,12 +169,12 @@ object ProbeReport {
                 add("· ${it.optString("user")}：${it.optString("text").take(30)}（赞${it.optLong("like", -1)}）")
             }
         }.joinToString("\n")
-        return ProbeStep("评论", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, unquote(raw))
+        return ProbeStep("评论", count > 0, if (count > 0) "拿到 $count 条" else "空（code=${env?.optInt("code", -1)}）", detail, decode(raw))
     }
 
     /** 5. 写操作：只验证路由与鉴权，结果按服务端原话解释 */
     fun like(raw: String?): ProbeStep {
-        val o = obj(raw)
+        val o = json(raw)
         if (o == null || !o.optBoolean("ok")) return ProbeStep("点赞写操作", false, "脚本没有返回结果", raw = raw.orEmpty())
         val req = o.optJSONObject("req")
         val env = req?.optJSONObject("env")
@@ -193,21 +193,21 @@ object ProbeReport {
             req?.optInt("http") == 200 -> "http 200 但 code=$code"
             else -> "被拒：http=${req?.optInt("http")}"
         }
-        return ProbeStep("点赞写操作", ok, verdict, detail, unquote(raw))
+        return ProbeStep("点赞写操作", ok, verdict, detail, decode(raw))
     }
 
     /** 还没跑到视频详情就断了：把断点变成一个明确的失败步骤 */
     fun failed(name: String, verdict: String, raw: String? = null): ProbeStep =
-        ProbeStep(name, false, verdict, raw = unquote(raw))
+        ProbeStep(name, false, verdict, raw = if (raw.isNullOrBlank()) "" else decode(raw))
 
     fun pickId(raw: String?): Pair<String, String> {
-        val o = obj(raw) ?: return "" to ""
+        val o = json(raw) ?: return "" to ""
         return o.optString("id") to o.optString("from")
     }
 
     /** 从状态脚本里挖 cookie 名，报告表头要用 */
     fun cookieNames(raw: String?): List<String> {
-        val d = obj(raw)?.optJSONObject("data") ?: return emptyList()
+        val d = json(raw)?.optJSONObject("data") ?: return emptyList()
         val arr = d.optJSONArray("cookies") ?: return emptyList()
         return buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }
     }
