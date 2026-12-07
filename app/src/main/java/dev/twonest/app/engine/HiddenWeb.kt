@@ -8,12 +8,15 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /**
@@ -37,6 +40,20 @@ class HiddenWeb(context: Context) {
         private set
 
     val web: WebView by lazy { create() }
+
+    /**
+     * evaluateJavascript 拿到的是表达式求值结果；`(async function(){…})()` 求值出的是 Promise，
+     * WebView 会把它序列化成 `{}`。所以异步脚本必须走这个桥：Promise 落定后由 JS 侧回调过来。
+     */
+    private val pending = ConcurrentHashMap<String, (String) -> Unit>()
+    private val seq = AtomicInteger(0)
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun resolve(id: String, value: String) {
+            pending.remove(id)?.invoke(value)
+        }
+    }
 
     /** 不吃触摸的 WebView：dispatchTouchEvent 返回 false，事件回落到下面的 Compose 内容 */
     private class PassiveWebView(context: Context) : WebView(context) {
@@ -76,6 +93,7 @@ class HiddenWeb(context: Context) {
                 }
             }
         }
+        view.addJavascriptInterface(Bridge(), BRIDGE)
         view.layoutParams = ViewGroup.LayoutParams(1, 1)
         return view
     }
@@ -118,7 +136,7 @@ class HiddenWeb(context: Context) {
         runCatching { CookieManager.getInstance().flush() }
     }
 
-    /** 在站点上下文执行脚本，返回值已 unquote（或空串） */
+    /** 同步表达式：求值结果直接回来（不要传 async IIFE） */
     suspend fun eval(script: String): String {
         if (destroyed) return ""
         val raw = suspendCancellableCoroutine<String?> { cont ->
@@ -130,6 +148,37 @@ class HiddenWeb(context: Context) {
                 if (cont.isActive) cont.resume(null)
             }
         }
+        return ProbeAnalyzer.decode(raw)
+    }
+
+    /**
+     * 异步脚本：把表达式（通常是 `(async function(){…})()`）的 Promise 结果等回来。
+     * 表达式本身要返回字符串（我们的脚本都是 JSON.stringify）。
+     */
+    suspend fun evalAsync(script: String): String {
+        if (destroyed) return ""
+        val id = "p" + seq.incrementAndGet()
+        val raw = suspendCancellableCoroutine<String?> { cont ->
+            pending[id] = { value -> if (cont.isActive) cont.resume(value) }
+            val wrapped = buildString {
+                append("(function(){try{")
+                append("Promise.resolve(").append(script).append(").then(")
+                append("function(v){").append(BRIDGE).append(".resolve(").append(jsString(id))
+                append(", v == null ? '' : String(v));},")
+                append("function(e){").append(BRIDGE).append(".resolve(").append(jsString(id))
+                append(", JSON.stringify({ok:false,err:String((e && e.message) || e)}));}")
+                append(");}catch(e){").append(BRIDGE).append(".resolve(").append(jsString(id))
+                append(", JSON.stringify({ok:false,err:String(e)}));}})();")
+            }
+            try {
+                web.evaluateJavascript(wrapped, null)
+            } catch (t: Throwable) {
+                pending.remove(id)
+                if (cont.isActive) cont.resume(null)
+            }
+            cont.invokeOnCancellation { pending.remove(id) }
+        }
+        pending.remove(id)
         return ProbeAnalyzer.decode(raw)
     }
 
@@ -180,6 +229,9 @@ class HiddenWeb(context: Context) {
 
     companion object {
         const val SITE = "https://www.douyin.com"
+        private const val BRIDGE = "__minisBridge"
 
+        private fun jsString(v: String): String =
+            "'" + v.replace("\\", "\\\\").replace("'", "\\'") + "'"
     }
 }

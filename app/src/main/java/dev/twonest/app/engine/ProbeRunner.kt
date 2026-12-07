@@ -54,10 +54,12 @@ class ProbeRunner(
                     )
                 } else {
                     // 页面可能只是「下载 App」落地页：只要 origin 是 douyin.com，接口照样能打
+                    val cards = hidden.awaitFeed(6_000)
+                    val path = hidden.lastUrl.substringAfter("douyin.com", "").ifBlank { "/" }
                     steps += ProbeStep(
                         "打开站点",
                         true,
-                        if (hidden.awaitFeed(8_000)) "页面已渲染，DOM 里能看到视频卡片" else "页面已加载，但没有视频卡片（落地页 / 未登录）",
+                        if (cards) "DOM 里看到视频卡片" else "$path 已加载，DOM 没有 /video/ 链接，接口仍可打",
                         hidden.lastUrl,
                     )
                 }
@@ -153,8 +155,9 @@ class ProbeRunner(
         progress.value = name
     }
 
+    /** 探针脚本全是 async IIFE，必须走 evalAsync（同步 eval 只会拿到 Promise 的 {}） */
     private suspend fun runJs(script: String, timeoutMs: Long): String = try {
-        withTimeout(timeoutMs) { hidden.eval(script) }
+        withTimeout(timeoutMs) { hidden.evalAsync(script) }
     } catch (c: CancellationException) {
         throw c
     } catch (t: Throwable) {
