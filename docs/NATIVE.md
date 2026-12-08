@@ -162,3 +162,14 @@ M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面�
 - 收藏：需要页面按钮或登录态，M3 只提示
 - 关注、作者页、搜索：M4/M5
 - 直链过期（约 2 小时）后要回源刷新：目前靠重新打开页面时重拉 feed
+
+## M3.1 性能与适配（`v0.11.0-m3`）
+
+真机反馈：首播慢、评论区空、发烫、横屏视频被裁。逐条对应：
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 首播要等很久 | 启动时把 4 个标签页的 WebView 全建了一遍，加上隐藏页，5 个抖音页面同时跑；`ensureReady` 还在等 `onPageFinished`（SPA 跑完要十几秒） | 刷视频标签不再建网页；其余标签按需创建；改成**主文档提交即可用**（`onPageStarted`），首帧后直接打接口，失败再重试两次 |
+| 发烫 | 隐藏页 `mediaPlaybackRequiresUserGesture=false`，抖音首页在自己放视频；后台还在解码 | 隐藏页禁止自动播放；播放器跟 Fragment 生命周期绑定，`ON_STOP` 立即暂停 |
+| 评论区空 | 评论靠 `UIFID`，页面刚提交时这个 Cookie 还没写下来，第一次请求 200 但空正文 | `Api.comments` 空结果时等 UIFID 再试，最多 3 次；界面给「重试」而不是空白 |
+| 横屏视频被裁 | `RESIZE_MODE_ZOOM` 一律铺满 | 竖屏 `ZOOM`，横屏/方形 `FIT`（留黑边，不裁画面），比例取自 `video.width/height` |
