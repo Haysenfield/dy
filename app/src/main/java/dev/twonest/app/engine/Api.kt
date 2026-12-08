@@ -24,6 +24,9 @@ class Api(private val web: HiddenWeb) {
         val authorAvatar: String,
         val cover: String,
         val durationMs: Long,
+        /** 视频本身的像素尺寸，决定铺满还是留黑边 */
+        val width: Int,
+        val height: Int,
         /** play_addr 的首个直链（约 2 小时过期） */
         val playUrl: String,
         val qualities: Int,
@@ -51,23 +54,38 @@ class Api(private val web: HiddenWeb) {
         val hasMore: Boolean,
     )
 
-    /** 打开站点并等它加载完；重复调用无副作用 */
-    suspend fun ensureReady(url: String = HOME, timeoutMs: Long = 25_000): Boolean {
-        if (web.lastUrl.isNotBlank()) return true
+    /**
+     * 打开站点。只等主文档提交，不等整页跑完——同源 fetch 在这时就能打，
+     * 抖音首页那堆 SPA 脚本跑完要好几个 10 秒，等它等于让用户干看黑屏。
+     */
+    suspend fun ensureReady(url: String = HOME, timeoutMs: Long = 12_000): Boolean {
+        if (web.docUrl.isNotBlank() || web.lastUrl.isNotBlank()) return true
         web.load(url)
-        return web.awaitLoaded("douyin.com", timeoutMs)
+        return web.awaitDocument("douyin.com", timeoutMs)
     }
 
-    /** 推荐流。count 只是请求参数，服务端可能少给（实测冷启动只回 2 条） */
-    suspend fun feed(count: Int = 20, timeoutMs: Long = 20_000): List<Aweme> = withTimeout(timeoutMs) {
-        val raw = web.evalAsync(SiteScript.feedScript(FEED_URL, count))
-        val o = ProbeAnalyzer.json(raw) ?: return@withTimeout emptyList()
-        val arr = o.optJSONArray("items") ?: return@withTimeout emptyList()
-        buildList {
-            for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { add(parseAweme(it)) }
-            }
+    /**
+     * 推荐流。count 只是请求参数，服务端可能少给（实测冷启动只回 2 条）。
+     * 文档刚提交时页面可能还没暴露 cookie，第一次空就再试两次。
+     */
+    suspend fun feed(count: Int = 20, timeoutMs: Long = 20_000, retries: Int = 2): List<Aweme> {
+        repeat(retries + 1) { attempt ->
+            val list = runCatching {
+                withTimeout(timeoutMs) {
+                    val raw = web.evalAsync(SiteScript.feedScript(FEED_URL, count))
+                    val o = ProbeAnalyzer.json(raw) ?: return@withTimeout emptyList()
+                    val arr = o.optJSONArray("items") ?: return@withTimeout emptyList()
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { add(parseAweme(it)) }
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (list.isNotEmpty()) return list
+            if (attempt < retries) kotlinx.coroutines.delay(900)
         }
+        return emptyList()
     }
 
     /** 单条详情；拿它刷新将要过期的直链 */
@@ -85,6 +103,8 @@ class Api(private val web: HiddenWeb) {
             authorAvatar = ProbeAnalyzer.txt(author, "avatar"),
             cover = ProbeAnalyzer.txt(item, "cover"),
             durationMs = item.optLong("duration"),
+            width = item.optInt("w"),
+            height = item.optInt("h"),
             playUrl = if (urls != null && urls.length() > 0) urls.optString(0) else "",
             qualities = urls?.length() ?: 0,
             like = stats?.optLong("like") ?: 0,
@@ -97,9 +117,25 @@ class Api(private val web: HiddenWeb) {
     suspend fun comments(
         id: String,
         cursor: Long = 0,
-        count: Int = 50,
+        count: Int = 20,
         insertIds: List<String> = emptyList(),
         timeoutMs: Long = 15_000,
+    ): CommentPage {
+        // 评论区靠 UIFID：页面刚提交时这个 Cookie 可能还没写下来，空结果要等一等再试
+        repeat(3) { attempt ->
+            val page = requestComments(id, cursor, count, insertIds, timeoutMs)
+            if (page.items.isNotEmpty() || attempt == 2) return page
+            if (cursor == 0L && !web.hasCookie("UIFID")) kotlinx.coroutines.delay(1500)
+        }
+        return CommentPage(emptyList(), 0, false)
+    }
+
+    private suspend fun requestComments(
+        id: String,
+        cursor: Long,
+        count: Int,
+        insertIds: List<String>,
+        timeoutMs: Long,
     ): CommentPage =
         withTimeout(timeoutMs) {
             val raw = web.evalAsync(SiteScript.commentsScript(id, cursor, count, insertIds))
@@ -159,6 +195,8 @@ class Api(private val web: HiddenWeb) {
         authorAvatar = ProbeAnalyzer.txt(o, "avatar"),
         cover = ProbeAnalyzer.txt(o, "cover"),
         durationMs = o.optLong("duration"),
+        width = o.optInt("w"),
+        height = o.optInt("h"),
         playUrl = ProbeAnalyzer.txt(o, "play"),
         qualities = o.optInt("qualities"),
         like = o.optLong("like"),

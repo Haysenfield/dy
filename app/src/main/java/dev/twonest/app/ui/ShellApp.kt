@@ -228,7 +228,8 @@ fun ShellApp() {
     }
 
     LaunchedEffect(tab.id, desktopUa) {
-        tabs.ensure(tab, desktopUa)
+        // 刷视频已经是全原生，不再为它创建网页；其余标签按需创建（一次只活一个页面）
+        if (tab.id != "dy_feed") tabs.ensure(tab, desktopUa)
         url = tabs.currentUrl(tab.id, tab.url)
         canGoBack = tabs.view(tab.id)?.canGoBack() == true
     }

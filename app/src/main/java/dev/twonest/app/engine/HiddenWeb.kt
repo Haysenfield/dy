@@ -32,7 +32,11 @@ class HiddenWeb(context: Context) {
 
     private val app = context.applicationContext
 
-    /** 当前页面是否已经从 about:blank 走到过任何一次 loading 结束 */
+    /** 主文档已经提交（onPageStarted 报的地址）：同源 fetch 这时候就能打了，不用等整页跑完 */
+    @Volatile var docUrl: String = ""
+        private set
+
+    /** 主文档一次 loading 结束 */
     @Volatile var lastUrl: String = ""
         private set
 
@@ -67,7 +71,8 @@ class HiddenWeb(context: Context) {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
+            // 隐藏页只负责跑站点 JS 与维持 Cookie，绝不允许它自己放视频
+            mediaPlaybackRequiresUserGesture = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             // WebView 默认 UA 带 " Version/4.0 ... wv)"，抖音会把你当内嵌浏览器导去下载页。
             // 这里直接给一份干净的移动 Chrome UA，机型用真实 Build 信息。
@@ -78,6 +83,10 @@ class HiddenWeb(context: Context) {
             setAcceptThirdPartyCookies(view, true)
         }
         view.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(w: WebView, url: String, icon: android.graphics.Bitmap?) {
+                if (url.startsWith("http")) docUrl = url
+            }
+
             override fun onPageFinished(w: WebView, url: String) {
                 lastUrl = url
                 lastError = null
@@ -123,6 +132,7 @@ class HiddenWeb(context: Context) {
 
     fun load(url: String) {
         lastUrl = ""
+        docUrl = ""
         web.loadUrl(url)
     }
 
@@ -131,6 +141,10 @@ class HiddenWeb(context: Context) {
 
     fun cookieNames(url: String = SITE): List<String> = cookie(url).split("; ")
         .mapNotNull { it.substringBefore("=").takeIf(String::isNotBlank) }
+
+    /** 页面里 webmssdk 有没有把某个 Cookie 写下来（UIFID 是评论/详情的门槛） */
+    fun hasCookie(name: String): Boolean =
+        cookie().split("; ").any { it.startsWith("$name=") }
 
     fun flush() {
         runCatching { CookieManager.getInstance().flush() }
@@ -182,6 +196,17 @@ class HiddenWeb(context: Context) {
         }
         pending.remove(id)
         return ProbeAnalyzer.decode(raw)
+    }
+
+    /** 等主文档提交即可（比 onPageFinished 早很多），同源接口这时已经能打 */
+    suspend fun awaitDocument(urlHint: String = "douyin.com", timeoutMs: Long = 15_000): Boolean {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            val d = docUrl
+            if (d.isNotBlank() && (urlHint.isBlank() || d.contains(urlHint))) return true
+            kotlinx.coroutines.delay(120)
+        }
+        return false
     }
 
     /** 等到页面 onPageFinished，或者超时 */

@@ -131,6 +131,20 @@ fun VideoScreen(
     }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
+    // 退到后台立刻停：后台解码是发烫和掉电的主要来源
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.pause()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> player.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var loadingMore by remember { mutableStateOf(false) }
     suspend fun loadMore() {
         if (loadingMore) return
@@ -162,7 +176,8 @@ fun VideoScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
 
-        // 播放面：始终只有一层
+        // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
+        val portrait = current == null || current.height <= 0 || current.height >= current.width
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -171,6 +186,14 @@ fun VideoScreen(
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     this.player = player
                 }
+            },
+            update = { view ->
+                val mode = if (portrait) {
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                } else {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+                if (view.resizeMode != mode) view.resizeMode = mode
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -395,7 +418,7 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
     suspend fun load() {
         if (loading) return
         loading = true
-        val page = runCatching { api.comments(aweme.id, cursor, 50, lastIds) }.getOrNull()
+        val page = runCatching { api.comments(aweme.id, cursor, 20, lastIds) }.getOrNull()
         if (page != null && page.items.isNotEmpty()) {
             val seen = list.map { it.id }.toSet()
             val add = page.items.filter { it.id !in seen }
@@ -432,6 +455,20 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(c.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (list.isEmpty() && !loading && !hasMore) {
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
+                            Text(
+                                "没有拉到评论（可能是页面还没拿到 UIFID）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { hasMore = true; scope.launch { load() } }) {
+                                Text("重试")
+                            }
                         }
                     }
                 }

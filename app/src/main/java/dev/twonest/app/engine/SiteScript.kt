@@ -140,6 +140,8 @@ object SiteScript {
         } : null,
         cover: first(d.video && d.video.cover && d.video.cover.url_list),
         duration: d.video ? d.video.duration : null,
+        w: d.video ? d.video.width : 0,
+        h: d.video ? d.video.height : 0,
         stats: d.statistics ? {
           like: d.statistics.digg_count, comment: d.statistics.comment_count,
           collect: d.statistics.collect_count, share: d.statistics.share_count,
@@ -174,6 +176,7 @@ object SiteScript {
           avatar: first(d.author && d.author.avatar_thumb && d.author.avatar_thumb.url_list),
           cover: first(v.cover && v.cover.url_list),
           duration: v.duration || 0,
+          w: v.width || 0, h: v.height || 0,
           qualities: v.bit_rate ? v.bit_rate.length : 0,
           play: first(v.play_addr && v.play_addr.url_list) || (br ? first(br.play_addr && br.play_addr.url_list) : ''),
           like: st.digg_count, comment: st.comment_count, collect: st.collect_count, share: st.share_count
