@@ -1,6 +1,5 @@
 package dev.twonest.app.ui
 
-import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -60,7 +59,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.twonest.app.engine.Api
-import dev.twonest.app.engine.HiddenWeb
 import kotlinx.coroutines.launch
 
 /**
@@ -74,12 +72,13 @@ private val Accent = Color(0xFFFE2C55)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onClose: () -> Unit) {
+fun VideoScreen(
+    api: Api,
+    initial: List<Api.Aweme> = emptyList(),
+    onClose: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    val hidden = remember { HiddenWeb(activity) }
-    val api = remember { Api(hidden) }
 
     var items by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,9 +88,8 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
     val liked = remember { mutableStateListOf<String>() }
 
     LaunchedEffect(Unit) {
-        hidden.attachTo(activity)
         if (!api.ensureReady()) {
-            error = "douyin.com 没加载完" + (hidden.lastError?.let { "：$it" } ?: "")
+            error = "douyin.com 没加载完"
             loading = false
             return@LaunchedEffect
         }
@@ -104,10 +102,6 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
                 .onFailure { error = it.message ?: it::class.java.simpleName }
             loading = false
         }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { hidden.destroy() }
     }
 
     // 播放器：直链 CDN 认 Referer / UA / Cookie（WebView 的 CookieManager 与 ExoPlayer 不共享）
@@ -190,7 +184,7 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(error!!, color = Color.White)
-                TextButton(onClick = onClose) { Text("返回") }
+                onClose?.let { TextButton(onClick = it) { Text("返回") } }
             }
         }
 
@@ -236,15 +230,17 @@ fun VideoScreen(activity: Activity, initial: List<Api.Aweme> = emptyList(), onCl
             }
         }
 
-        // 顶栏：只留一个返回，其余全屏给视频
-        Row(
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(AppIcons.Back, contentDescription = "返回", tint = Color.White)
+        // 顶栏：独立打开时留一个返回；作为标签页时不占位置
+        if (onClose != null) {
+            Row(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(AppIcons.Back, contentDescription = "返回", tint = Color.White)
+                }
             }
         }
     }

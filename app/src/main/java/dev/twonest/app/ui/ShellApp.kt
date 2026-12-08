@@ -70,6 +70,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
 import dev.twonest.app.Prefs
+import dev.twonest.app.engine.Api
+import dev.twonest.app.engine.HiddenWeb
 import dev.twonest.app.web.AppProfile
 import androidx.core.view.WindowCompat
 import dev.twonest.app.web.Apps
@@ -93,6 +95,9 @@ fun ShellApp() {
     val app: AppProfile = remember { Apps.current }
     val prefs = remember { Prefs(context) }
     val tabs = remember { BrowserTabs(context) }
+    // 全原生：唯一的隐藏 WebView 挂在 decorView 上，四个原生页面共用这一份登录态
+    val hiddenWeb = remember { HiddenWeb(context) }
+    val api = remember { Api(hiddenWeb) }
     val chooser = remember { FileChooserBridge() }
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
@@ -228,8 +233,14 @@ fun ShellApp() {
         canGoBack = tabs.view(tab.id)?.canGoBack() == true
     }
 
+    LaunchedEffect(Unit) {
+        val act = activity ?: return@LaunchedEffect
+        hiddenWeb.attachTo(act)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            hiddenWeb.destroy()
             chooser.cancel()
             CookieManager.getInstance().flush()
             tabs.destroy()
@@ -307,7 +318,10 @@ fun ShellApp() {
                     }
                 }
 
-                if (isFeedTab) {
+                if (isFeedTab && !feedMode) {
+                    // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
+                    VideoScreen(api = api)
+                } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
                             meta = videoMeta,
@@ -461,10 +475,7 @@ fun ShellApp() {
         }
 
         if (showVideo) {
-            val act = activity
-            if (act != null) {
-                VideoScreen(activity = act, onClose = { showVideo = false })
-            }
+            VideoScreen(api = api, onClose = { showVideo = false })
         }
     }
 }
