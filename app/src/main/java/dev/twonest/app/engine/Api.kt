@@ -21,6 +21,7 @@ class Api(private val web: HiddenWeb) {
         val desc: String,
         val author: String,
         val authorSec: String,
+        val authorAvatar: String,
         val cover: String,
         val durationMs: Long,
         /** play_addr 的首个直链（约 2 小时过期） */
@@ -81,6 +82,7 @@ class Api(private val web: HiddenWeb) {
             desc = ProbeAnalyzer.txt(item, "desc"),
             author = ProbeAnalyzer.txt(author, "name"),
             authorSec = ProbeAnalyzer.txt(author, "sec"),
+            authorAvatar = ProbeAnalyzer.txt(author, "avatar"),
             cover = ProbeAnalyzer.txt(item, "cover"),
             durationMs = item.optLong("duration"),
             playUrl = if (urls != null && urls.length() > 0) urls.optString(0) else "",
@@ -154,6 +156,7 @@ class Api(private val web: HiddenWeb) {
         desc = ProbeAnalyzer.txt(o, "desc"),
         author = ProbeAnalyzer.txt(o, "author"),
         authorSec = ProbeAnalyzer.txt(o, "sec"),
+        authorAvatar = ProbeAnalyzer.txt(o, "avatar"),
         cover = ProbeAnalyzer.txt(o, "cover"),
         durationMs = o.optLong("duration"),
         playUrl = ProbeAnalyzer.txt(o, "play"),

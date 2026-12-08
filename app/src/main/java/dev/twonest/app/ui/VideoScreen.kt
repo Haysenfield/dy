@@ -3,6 +3,7 @@ package dev.twonest.app.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -337,6 +338,17 @@ private fun PageOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 头像；关注要登录，先只显示
+            if (item.authorAvatar.isNotBlank()) {
+                CoverImage(
+                    url = item.authorAvatar,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                    shape = CircleShape,
+                    fallback = Color.DarkGray,
+                )
+            }
             RailButton(
                 icon = if (liked) AppIcons.HeartFilled else AppIcons.Heart,
                 label = formatCount(item.like),

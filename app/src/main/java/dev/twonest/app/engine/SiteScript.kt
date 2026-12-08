@@ -134,7 +134,10 @@ object SiteScript {
       var item = d ? {
         id: str(d.aweme_id),
         desc: str(d.desc),
-        author: d.author ? { uid: str(d.author.uid), sec: str(d.author.sec_uid), name: str(d.author.nickname) } : null,
+        author: d.author ? {
+          uid: str(d.author.uid), sec: str(d.author.sec_uid), name: str(d.author.nickname),
+          avatar: first(d.author.avatar_thumb && d.author.avatar_thumb.url_list)
+        } : null,
         cover: first(d.video && d.video.cover && d.video.cover.url_list),
         duration: d.video ? d.video.duration : null,
         stats: d.statistics ? {
@@ -168,6 +171,7 @@ object SiteScript {
           desc: str(d.desc).slice(0, 120),
           author: str(d.author && d.author.nickname),
           sec: str(d.author && d.author.sec_uid),
+          avatar: first(d.author && d.author.avatar_thumb && d.author.avatar_thumb.url_list),
           cover: first(v.cover && v.cover.url_list),
           duration: v.duration || 0,
           qualities: v.bit_rate ? v.bit_rate.length : 0,
