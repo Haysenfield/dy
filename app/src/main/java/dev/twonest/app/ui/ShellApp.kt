@@ -69,6 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import dev.twonest.app.Prefs
 import dev.twonest.app.engine.Api
 import dev.twonest.app.engine.HiddenWeb
@@ -106,12 +114,8 @@ fun ShellApp() {
     var adFilter by rememberSaveable { mutableStateOf(prefs.adFilter) }
     var desktopUa by rememberSaveable { mutableStateOf(prefs.desktopUa(app.id, true)) }
     var sheetOpen by remember { mutableStateOf(false) }
-    var showAccount by remember { mutableStateOf(false) }
-    var showProbe by remember { mutableStateOf(false) }
-    var showVideo by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf(prefs.mode) }
-    var showLogin by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    val nav = androidx.navigation.compose.rememberNavController()
     val isGuest = mode == Prefs.MODE_GUEST
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
@@ -251,15 +255,8 @@ fun ShellApp() {
         }
     }
 
-    BackHandler(enabled = showSettings || showAccount || showProbe || showVideo || (isFeedTab && feedMode)) {
-        when {
-            showSettings -> showSettings = false
-            showVideo -> showVideo = false
-            showProbe -> showProbe = false
-            showAccount -> showAccount = false
-            isFeedTab && feedMode -> feedMode = false
-            else -> tabs.goBack(tab.id)
-        }
+    BackHandler(enabled = isFeedTab && feedMode) {
+        if (isFeedTab && feedMode) feedMode = false else tabs.goBack(tab.id)
     }
 
     val dark = when (themeMode) {
@@ -285,7 +282,7 @@ fun ShellApp() {
                     prefs.mode = Prefs.MODE_GUEST
                     tabIndex = 0
                 },
-                onLogin = { showLogin = true },
+                onLogin = { nav.navigate("login") },
             )
         } else {
         Scaffold(
@@ -330,11 +327,11 @@ fun ShellApp() {
                     GuestLock(
                         title = "请登录使用",
                         subtitle = "游客模式只能刷视频",
-                        onLogin = { showLogin = true },
+                        onLogin = { nav.navigate("login") },
                     )
                 } else if (isFeedTab && !feedMode) {
                     // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
-                    VideoScreen(api = api, onLogin = { showLogin = true })
+                    VideoScreen(api = api, onLogin = { nav.navigate("login") })
                 } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
@@ -374,19 +371,19 @@ fun ShellApp() {
                     NativeSearchScreen(prefs)
                 } else if (tab.id == "dy_msg") {
                     NativeMessagesScreen(
-                        onLogin = if (isGuest) ({ { showLogin = true } }) else null,
+                        onLogin = if (isGuest) ({ { nav.navigate("login") } }) else null,
                     )
                 } else if (tab.id == "dy_me") {
-                    NativeProfileScreen(onOpenSettings = { showSettings = true })
+                    NativeProfileScreen(onOpenSettings = { nav.navigate("settings") })
                 }
             }
         }
 
         if (sheetOpen) {
             SettingsSheet(
-                onOpenAccount = { sheetOpen = false; showAccount = true },
-                onOpenProbe = { sheetOpen = false; showProbe = true },
-                onOpenVideo = { sheetOpen = false; showVideo = true },
+                onOpenAccount = { sheetOpen = false; nav.navigate("account") },
+                onOpenProbe = { sheetOpen = false; nav.navigate("probe") },
+                onOpenVideo = { sheetOpen = false; nav.navigate("video") },
                 app = app,
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; prefs.themeMode = it },
@@ -409,10 +406,25 @@ fun ShellApp() {
                 onDismiss = { sheetOpen = false },
             )
         }
+        }
 
-        // ---------- 设置（二级页面）
-        if (showSettings) {
-            SecondaryPage(onClose = { showSettings = false }) { close ->
+        // ---------- 二级页面：交给 Navigation，预测性返回由官方实现
+        NavHost(
+            navController = nav,
+            startDestination = "none",
+            enterTransition = {
+                slideInHorizontally(initialOffsetX = { it }) + fadeIn()
+            },
+            exitTransition = { fadeOut() + scaleOut(targetScale = 0.94f) },
+            popEnterTransition = { fadeIn() + scaleIn(initialScale = 0.94f) },
+            popExitTransition = {
+                slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            composable("none") {}
+
+            composable("settings") {
                 SettingsScreen(
                     dark = dark,
                     onDarkChange = {
@@ -431,51 +443,43 @@ fun ShellApp() {
                         desktopUa = value
                         prefs.setDesktopUa(app.id, value)
                     },
-                    onOpenAccount = { showAccount = true },
+                    onOpenAccount = { nav.navigate("account") },
                     onClearSite = { tabs.clearAllSiteData(tab.id, app.name) },
-                    onOpenProbe = { showProbe = true },
-                    onOpenVideo = { showVideo = true },
-                    onClose = close,
+                    onOpenProbe = { nav.navigate("probe") },
+                    onOpenVideo = { nav.navigate("video") },
+                    onClose = { nav.popBackStack() },
                 )
             }
-        }
 
-        if (showAccount) {
-            SecondaryPage(onClose = { showAccount = false }) { close ->
-                AccountScreen(app = app, desktopUa = desktopUa, onClose = close)
+            composable("account") {
+                AccountScreen(
+                    app = app,
+                    desktopUa = desktopUa,
+                    onClose = { nav.popBackStack() },
+                )
             }
-        }
 
-        if (showProbe) {
-            SecondaryPage(onClose = { showProbe = false }) { close ->
-                ProbeScreen(onClose = close)
+            composable("probe") {
+                ProbeScreen(onClose = { nav.popBackStack() })
             }
-        }
-        }
 
-        if (showLogin) {
-            SecondaryPage(onClose = { showLogin = false }) { close ->
+            composable("login") {
                 LoginScreen(
                     api = api,
-                    onClose = close,
+                    onClose = { nav.popBackStack() },
                     onLoggedIn = {
-                        showLogin = false
                         mode = Prefs.MODE_USER
                         prefs.mode = Prefs.MODE_USER
+                        nav.popBackStack()
                     },
                 )
             }
-        }
 
-        if (showVideo) {
-            SecondaryPage(onClose = { showVideo = false }) { close ->
+            composable("video") {
                 VideoScreen(
                     api = api,
-                    onClose = close,
-                    onLogin = {
-                        showVideo = false
-                        showAccount = true
-                    },
+                    onClose = { nav.popBackStack() },
+                    onLogin = { nav.navigate("login") },
                 )
             }
         }

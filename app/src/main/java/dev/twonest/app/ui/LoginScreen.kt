@@ -69,7 +69,7 @@ fun LoginScreen(
     onLoggedIn: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf(0) } // 0 密码 1 短信 2 扫码
+    var mode by remember { mutableStateOf(0) } // 0 短信 1 账号密码 2 扫码
 
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -87,7 +87,7 @@ fun LoginScreen(
     var probe by remember { mutableStateOf<String?>(null) }
     var probing by remember { mutableStateOf(false) }
 
-    fun run(block: suspend () -> Passport.Result) {
+    fun submit(block: suspend () -> Passport.Result) {
         if (busy) return
         busy = true
         error = null
@@ -149,13 +149,13 @@ fun LoginScreen(
             ButtonGroup(overflowIndicator = {}, modifier = Modifier.fillMaxWidth()) {
                 toggleableItem(
                     checked = mode == 0,
-                    label = "账号密码",
+                    label = "短信",
                     onCheckedChange = { if (it) mode = 0 },
                     weight = 1f,
                 )
                 toggleableItem(
                     checked = mode == 1,
-                    label = "短信",
+                    label = "账号密码",
                     onCheckedChange = { if (it) mode = 1 },
                     weight = 1f,
                 )
@@ -178,45 +178,6 @@ fun LoginScreen(
                 Column(Modifier.padding(20.dp)) {
                     when (mode) {
                         0 -> {
-                            FieldRow(
-                                icon = AppIcons.Profile,
-                                value = user,
-                                onValueChange = { user = it },
-                                placeholder = "用户名",
-                                imeAction = ImeAction.Next,
-                            )
-                            Divider()
-                            FieldRow(
-                                icon = AppIcons.Key,
-                                value = pass,
-                                onValueChange = { pass = it },
-                                placeholder = "密码",
-                                imeAction = ImeAction.Done,
-                                visualTransformation = if (visible) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
-                                trailing = {
-                                    IconButton(onClick = { visible = !visible }) {
-                                        Icon(
-                                            if (visible) AppIcons.EyeOff else AppIcons.Eye,
-                                            contentDescription = if (visible) "隐藏密码" else "显示密码",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                },
-                                onDone = {
-                                    if (user.isNotBlank() && pass.isNotBlank()) {
-                                        run { Passport.login(user.trim(), pass) }
-                                    }
-                                },
-                            )
-                            Divider()
-                        }
-
-                        1 -> {
                             FieldRow(
                                 icon = AppIcons.Profile,
                                 value = mobile,
@@ -248,7 +209,46 @@ fun LoginScreen(
                                 },
                                 onDone = {
                                     if (mobile.length == 11 && smsCode.isNotBlank()) {
-                                        run { Passport.loginWithSms(mobile, smsCode) }
+                                        submit { Passport.loginWithSms(mobile, smsCode) }
+                                    }
+                                },
+                            )
+                            Divider()
+                        }
+
+                        1 -> {
+                            FieldRow(
+                                icon = AppIcons.Profile,
+                                value = user,
+                                onValueChange = { user = it },
+                                placeholder = "用户名",
+                                imeAction = ImeAction.Next,
+                            )
+                            Divider()
+                            FieldRow(
+                                icon = AppIcons.Key,
+                                value = pass,
+                                onValueChange = { pass = it },
+                                placeholder = "密码",
+                                imeAction = ImeAction.Done,
+                                visualTransformation = if (visible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailing = {
+                                    IconButton(onClick = { visible = !visible }) {
+                                        Icon(
+                                            if (visible) AppIcons.EyeOff else AppIcons.Eye,
+                                            contentDescription = if (visible) "隐藏密码" else "显示密码",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                },
+                                onDone = {
+                                    if (user.isNotBlank() && pass.isNotBlank()) {
+                                        submit { Passport.login(user.trim(), pass) }
                                     }
                                 },
                             )
@@ -283,8 +283,8 @@ fun LoginScreen(
                     Button(
                         onClick = {
                             when (mode) {
-                                0 -> run { Passport.login(user.trim(), pass) }
-                                1 -> run { Passport.loginWithSms(mobile, smsCode) }
+                                0 -> submit { Passport.loginWithSms(mobile, smsCode) }
+                                1 -> submit { Passport.login(user.trim(), pass) }
                                 else -> if (qrUrl.isBlank()) {
                                     busy = true
                                     error = null
