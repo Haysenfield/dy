@@ -213,3 +213,20 @@ M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面�
 | 输入框 | 灰色胶囊 `Surface(CircleShape)`：左「发条友善的评论」、右笑脸（Canvas 画的，不依赖 emoji 字体），无边框，发送走输入法的「发送」键 |
 
 输入框获得焦点时面板自动升到全屏，避免被键盘挡住。
+
+## M3.4 布局与登录改造（`v0.14.0-m2`）
+
+- 评论面板改成**布局让位**：视频区在 Column 里 `weight(1f)`，面板高度用 Spacer 占住，
+  面板长高视频区就变矮（画面按比例裁切），和参考视频一致；去掉了位移与滑动缩放
+- 欢迎页：删掉副标题/说明段/页脚后半句，控件间距收紧，`ButtonGroup(expandedRatio = 0f)` 去掉按压横向扩张
+- 登录页改为**纯原生 MD3E 表单**（参考图版式）：返回箭头 + 大标题 + 描边卡片（用户名/密码 + 显示密码 + 胶囊登录）
+
+### 原生登录的硬阻塞（实测）
+```
+GET /passport/web/get_rsa_key/   → {"description":"该应用无权限","error_code":16}
+GET sso.douyin.com/passport/*    → 403 路由已封禁
+GET /passport/web/get_qrcode/    → {"description":"非法应用","error_code":22}
+```
+换成 `aid=1128 / app_name=aweme / device_platform=web|android` 都一样。
+也就是说：**没有应用签名，passport 系列接口一律拒绝**。
+原生表单能提交，但拿不到公钥，登录必然失败；要真正登录，仍只能走站点自己的页面。
