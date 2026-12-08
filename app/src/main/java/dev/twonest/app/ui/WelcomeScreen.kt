@@ -43,13 +43,6 @@ fun WelcomeScreen(
 ) {
     var guest by remember { mutableStateOf(false) }
 
-    // 未选中 = 方形（小圆角），按下 / 选中 = 圆形
-    fun shapes() = ToggleButtonShapes(
-        shape = RoundedCornerShape(10.dp),
-        pressedShape = CircleShape,
-        checkedShape = CircleShape,
-    )
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -73,45 +66,21 @@ fun WelcomeScreen(
 
         Spacer(Modifier.height(56.dp))
 
-        val loginSource = remember { MutableInteractionSource() }
-        val guestSource = remember { MutableInteractionSource() }
-
         ButtonGroup(
             overflowIndicator = {},
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            ToggleButton(
+            toggleableItem(
                 checked = !guest,
+                label = "登录",
                 onCheckedChange = { guest = false },
-                modifier = Modifier.weight(1f).animateWidth(loginSource),
-                interactionSource = loginSource,
-                shapes = shapes(),
-                content = {
-                    Text(
-                        "登录",
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
-                },
+                weight = 1f,
             )
-            ToggleButton(
+            toggleableItem(
                 checked = guest,
+                label = "游客",
                 onCheckedChange = { guest = true },
-                modifier = Modifier.weight(1f).animateWidth(guestSource),
-                interactionSource = guestSource,
-                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(
-                    shape = RoundedCornerShape(10.dp),
-                    pressedShape = CircleShape,
-                    checkedShape = CircleShape,
-                ),
-                content = {
-                    Text(
-                        "游客",
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
-                },
+                weight = 1f,
             )
         }
 

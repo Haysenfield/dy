@@ -64,6 +64,40 @@ class Api(private val web: HiddenWeb) {
         return web.awaitDocument("douyin.com", timeoutMs)
     }
 
+    /** 站点登录态：有 sessionid 才算真登录（UIFID 只是设备指纹，不算） */
+    fun isLoggedIn(): Boolean = web.hasCookie("sessionid") || web.hasCookie("sid_tt")
+
+    /** 发评论；成功时把服务端回的那条带回来，界面可以直接插到列表头 */
+    suspend fun publishComment(
+        id: String,
+        text: String,
+        timeoutMs: Long = 15_000,
+    ): Pair<WriteResult, Comment?> = withTimeout(timeoutMs) {
+        val raw = web.evalAsync(SiteScript.publishScript(id, text))
+        val o = ProbeAnalyzer.json(raw)
+            ?: return@withTimeout (WriteResult.Failed(-1, "脚本没返回") to null)
+        val env = o.optJSONObject("req")?.optJSONObject("env")
+        val code = env?.optInt("code", -1) ?: -1
+        if (code != 0) {
+            val result = if (code == 8) WriteResult.NeedLogin
+            else WriteResult.Failed(code, ProbeAnalyzer.txt(env, "msg"))
+            return@withTimeout (result to null)
+        }
+        val c = o.optJSONObject("comment")
+        val comment = c?.let {
+            Comment(
+                id = ProbeAnalyzer.txt(it, "id"),
+                text = ProbeAnalyzer.txt(it, "text"),
+                user = ProbeAnalyzer.txt(it, "user"),
+                avatar = "",
+                like = 0,
+                replies = 0,
+                time = System.currentTimeMillis() / 1000,
+            )
+        }
+        (WriteResult.Ok to comment)
+    }
+
     /**
      * 推荐流。count 只是请求参数，服务端可能少给（实测冷启动只回 2 条）。
      * 文档刚提交时页面可能还没暴露 cookie，第一次空就再试两次。
