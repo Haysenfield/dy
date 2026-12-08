@@ -245,3 +245,17 @@ GET /passport/web/get_qrcode/    → {"description":"非法应用","error_code":
 ### 构建事故记录
 `LoginScreen.kt` 漏了 `androidx.compose.material3.TextButton` 的 import，导致 62/63 两次构建失败；
 GitHub 从某次起对匿名访问隐藏 Actions 日志，只能靠用户贴 `e:` 行定位。
+
+## 二级页改用 Navigation（`v0.18.1-m2`）
+
+- 新增 `navigation-compose 2.10.2`，登录/设置/账号/探针/M3 视频变成 NavHost 目的地；
+  预测性返回用官方实现（NavHost 的 `SeekableTransitionState`），自绘的 `SecondaryPage` 退场
+- 转场：进入 `slideInHorizontally { it } + fadeIn`，退出 `fadeOut + scaleOut(0.94)`；
+  返回 `slideOutHorizontally { it } + fadeOut`
+- 评论区：视频区单独按布局让位（`Modifier.layout`），覆盖层保持整屏不动；面板高度 60%；
+  高度改到布局阶段计算，动画时不再整页重组（发热）
+- 登录页三种方式顺序：短信 → 账号密码 → 扫码
+
+### 构建事故记录（第二次）
+`Modifier.layout` 的 import 在回滚重建文件时丢失，导致 `maxWidth/measure` 一连串连带错误。
+CI 现在会在失败时把 `e:` 行写进 job summary。
