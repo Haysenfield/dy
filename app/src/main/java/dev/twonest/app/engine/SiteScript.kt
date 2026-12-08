@@ -181,7 +181,11 @@ object SiteScript {
 
     const val COMMENTS = """(async function(){
       $COMMON
-      var r = await get('/aweme/v1/web/comment/list/?aweme_id=' + /*ID*/ + '&cursor=' + /*CURSOR*/ + '&count=20&aid=6383&device_platform=webapp');
+      var q = '/aweme/v1/web/comment/list/?aweme_id=' + /*ID*/ + '&cursor=' + /*CURSOR*/ +
+        '&count=' + /*COUNT*/ + '&item_type=0&aid=6383&device_platform=webapp';
+      var ins = /*INSERT*/;
+      if (ins) q += '&insert_ids=' + encodeURIComponent(ins);
+      var r = await get(q);
       var list = r.body && r.body.comments;
       var items = Array.isArray(list) ? list.map(function(c){
         return {id: str(c.cid), text: str(c.text).slice(0, 300),
@@ -250,8 +254,21 @@ object SiteScript {
     fun feedScript(url: String, limit: Int = 20): String =
         wrap(FEED.replace("/*FEED*/", jsString(url)).replace("/*LIMIT*/", limit.toString()))
 
-    fun commentsScript(id: String, cursor: Long = 0): String =
-        wrap(COMMENTS.replace("/*ID*/", jsString(id)).replace("/*CURSOR*/", cursor.toString()))
+    /**
+     * insert_ids 是上一页的评论 id（逗号分隔）。抖音的评论分页靠它，
+     * 不带的时候第一页之后 has_more 会直接变 false。
+     */
+    fun commentsScript(
+        id: String,
+        cursor: Long = 0,
+        count: Int = 50,
+        insertIds: List<String> = emptyList(),
+    ): String = wrap(
+        COMMENTS.replace("/*ID*/", jsString(id))
+            .replace("/*CURSOR*/", cursor.toString())
+            .replace("/*COUNT*/", count.toString())
+            .replace("/*INSERT*/", jsString(insertIds.joinToString(","))),
+    )
 
     fun likeScript(id: String, aBogus: String?, on: Boolean = true): String =
         wrap(

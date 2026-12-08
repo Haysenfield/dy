@@ -92,9 +92,15 @@ class Api(private val web: HiddenWeb) {
         )
     }
 
-    suspend fun comments(id: String, cursor: Long = 0, timeoutMs: Long = 15_000): CommentPage =
+    suspend fun comments(
+        id: String,
+        cursor: Long = 0,
+        count: Int = 50,
+        insertIds: List<String> = emptyList(),
+        timeoutMs: Long = 15_000,
+    ): CommentPage =
         withTimeout(timeoutMs) {
-            val raw = web.evalAsync(SiteScript.commentsScript(id, cursor))
+            val raw = web.evalAsync(SiteScript.commentsScript(id, cursor, count, insertIds))
             val o = ProbeAnalyzer.json(raw) ?: return@withTimeout CommentPage(emptyList(), 0, false)
             val arr = o.optJSONArray("items") ?: return@withTimeout CommentPage(emptyList(), 0, false)
             val items = buildList {

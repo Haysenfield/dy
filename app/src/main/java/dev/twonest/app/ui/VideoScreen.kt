@@ -360,15 +360,21 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
     var cursor by remember(aweme.id) { mutableStateOf(0L) }
     var hasMore by remember(aweme.id) { mutableStateOf(true) }
     var loading by remember(aweme.id) { mutableStateOf(false) }
+    // 服务端分页靠 insert_ids（上一页的评论 id），不带就只给第一页
+    var lastIds by remember(aweme.id) { mutableStateOf(emptyList<String>()) }
 
     suspend fun load() {
         if (loading) return
         loading = true
-        val page = runCatching { api.comments(aweme.id, cursor) }.getOrNull()
-        if (page != null) {
-            list.addAll(page.items)
+        val page = runCatching { api.comments(aweme.id, cursor, 50, lastIds) }.getOrNull()
+        if (page != null && page.items.isNotEmpty()) {
+            val seen = list.map { it.id }.toSet()
+            val add = page.items.filter { it.id !in seen }
+            list.addAll(add)
+            lastIds = page.items.takeLast(20).map { it.id }
             cursor = page.cursor
-            hasMore = page.hasMore
+            // 服务端说没有了、但这一页还是满的，就再试一次；真给空了才收手
+            hasMore = page.hasMore || add.isNotEmpty()
         } else {
             hasMore = false
         }
@@ -408,6 +414,15 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
                         ) {
                             Text(if (loading) "加载中…" else "加载更多")
                         }
+                    }
+                } else if (list.size <= 20) {
+                    item {
+                        Text(
+                            "就这些了（共 ${list.size} 条）。服务端没再给下一页，可能是视频本身或匿名访问的限制",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
                     }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
