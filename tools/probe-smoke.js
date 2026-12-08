@@ -15,7 +15,12 @@ function render(name) {
   let s = body(name).trim().split('$COMMON').join(common);
   if (name === 'VIDEO') return s.split('/*ID*/').join("'" + ID + "'").split('/*A_BOGUS*/').join("'SIG'");
   if (name === 'FEED') return s.split('/*FEED*/').join("'" + FEED_URL + "'");
-  if (name === 'COMMENTS') return s.split('/*ID*/').join("'" + ID + "'");
+  if (name === 'COMMENTS') {
+    return s.split('/*ID*/').join("'" + ID + "'")
+      .split('/*CURSOR*/').join('20')
+      .split('/*COUNT*/').join('50')
+      .split('/*INSERT*/').join("'c1,c2'");
+  }
   if (name === 'LIKE') return s.split('/*ID*/').join("'" + ID + "'").split('/*A_BOGUS*/').join("'SIG'");
   return s;
 }
