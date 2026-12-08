@@ -59,7 +59,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,7 +78,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.twonest.app.engine.Api
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 
 /**
  * M3：原生视频页。没有任何可见网页——
@@ -118,13 +116,6 @@ fun VideoScreen(
     var sheetDrag by remember { mutableStateOf(0f) }
     var sheetExpanded by remember { mutableStateOf(false) }
     val sheetHeight = (sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx)
-
-    // 用 derivedState 只失效绘制层：拖横条时不整页重组
-    val liftState = remember {
-        androidx.compose.runtime.derivedStateOf {
-            -((sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx) * 0.30f)
-        }
-    }
 
     fun openComments(item: Api.Aweme) {
         commentFor = item
@@ -241,12 +232,14 @@ fun VideoScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
 
-        // 视频与覆盖层一起吃同一个位移：评论面板起来时，画面整体往上让位
+        // 视频区占「面板以上的剩余空间」：面板长高，视频区就变矮（画面按比例裁切），
+        // 和抖音一致——不是整块平移，也不会在中间露黑边
         Box(
             Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationY = liftState.value },
+                .fillMaxSize(),
         ) {
+            Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
 
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
         val portrait = current == null || current.height <= 0 || current.height >= current.width
@@ -267,14 +260,7 @@ fun VideoScreen(
                 }
                 if (view.resizeMode != mode) view.resizeMode = mode
             },
-            // 拖动时整块画面轻微缩小 + 压暗：换页不再像突然切图
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                val p = pager.currentPageOffsetFraction.absoluteValue.coerceIn(0f, 1f)
-                val scale = 1f - 0.05f * p
-                scaleX = scale
-                scaleY = scale
-                alpha = 1f - 0.22f * p
-            },
+            modifier = Modifier.fillMaxSize(),
         )
 
         if (loading) {
@@ -341,7 +327,11 @@ fun VideoScreen(
             }
         }
 
-        }   // 移动层结束
+            }
+            // 面板占位：高度跟着面板动画走，视频区自然让出这块
+            Spacer(Modifier.height(with(density) { sheetHeight.toDp() }))
+            }
+        }
 
         // 顶栏：独立打开时留一个返回；作为标签页时不占位置（不跟着上移）
         if (onClose != null) {

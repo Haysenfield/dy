@@ -49,7 +49,7 @@ fun WelcomeScreen(
             .padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(120.dp))
+        Spacer(Modifier.height(96.dp))
 
         Text(
             "TikTok",
@@ -57,17 +57,12 @@ fun WelcomeScreen(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "全原生播放器 · 不套网页",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(Modifier.height(56.dp))
+        Spacer(Modifier.height(40.dp))
 
         ButtonGroup(
             overflowIndicator = {},
+            // 关掉按下时的横向扩张弹性，只保留形状形变
+            expandedRatio = 0f,
             modifier = Modifier.fillMaxWidth(),
         ) {
             toggleableItem(
@@ -84,20 +79,8 @@ fun WelcomeScreen(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
-        Text(
-            if (guest) {
-                "游客模式只能刷视频。搜索、消息、点赞、评论都要登录后才能用。"
-            } else {
-                "用抖音官方账号登录，只登录这一次；之后点赞、评论、收藏都由原生界面直接发请求。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(Modifier.height(40.dp))
 
         FilledTonalButton(
             onClick = { if (guest) onGuest() else onLogin() },
@@ -109,7 +92,7 @@ fun WelcomeScreen(
         Spacer(Modifier.weight(1f))
 
         Text(
-            "非官方客户端，与抖音及其公司无关联。登录页由站点自己渲染。",
+            "非官方客户端，与抖音及其公司无关联。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

@@ -1,20 +1,24 @@
 package dev.twonest.app.ui
 
-import android.annotation.SuppressLint
-import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,106 +27,64 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import dev.twonest.app.web.UserAgents
-import kotlinx.coroutines.delay
+import dev.twonest.app.engine.Passport
+import kotlinx.coroutines.launch
 
 /**
- * 登录页：登录只能用站点自己的登录流程（验证码 / 扫码都在官方页面里），
- * 所以这里必须露出一块网页；能做的只是把它包得像个原生页面：
- * 自己的顶栏、圆角容器、加载时的形状形变指示器，登录成功立刻自动关闭。
+ * 登录页：纯原生，没有任何 WebView。
  *
- * 登录成功的判据是站点写的 sessionid / sid_tt Cookie，不调任何账号接口。
+ * 版式照参考图：顶部一个返回箭头，大标题，下面是一张描边的卡片，
+ * 卡片里两行输入（用户名 / 密码，带图标与显示密码），底下是胶囊「登录」。
+ * 参考图里的 Cookie / Web 两个分页按需求去掉，只保留账号密码。
  */
-@SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoginScreen(onClose: () -> Unit, onLoggedIn: () -> Unit) {
-    val context = LocalContext.current
-    var progress by remember { mutableIntStateOf(0) }
-    var loaded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    fun loggedIn(): Boolean {
-        val c = CookieManager.getInstance().getCookie("https://www.douyin.com").orEmpty()
-        return c.split("; ").any { it.startsWith("sessionid=") || it.startsWith("sid_tt=") }
-    }
-
-    val web: WebView = remember {
-        WebView(context).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                databaseEnabled = true
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                setSupportMultipleWindows(false)
-                javaScriptCanOpenWindowsAutomatically = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                mediaPlaybackRequiresUserGesture = true
-                userAgentString = UserAgents.MOBILE
-            }
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    loaded = true
-                    // 站点首页把登录收在弹层里，这里替用户点一下入口；找不到就算了
-                    view.evaluateJavascript(OPEN_LOGIN_JS, null)
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView, newProgress: Int) {
-                    progress = newProgress
-                }
-            }
-            loadUrl("https://www.douyin.com/")
+    fun submit() {
+        if (busy) return
+        if (user.isBlank() || pass.isBlank()) {
+            error = "用户名和密码都要填"
+            return
         }
-    }
-
-    // 轮询登录态：登录一成功就自动收起来
-    LaunchedEffect(Unit) {
-        while (true) {
-            if (loggedIn()) {
-                CookieManager.getInstance().flush()
-                onLoggedIn()
-                return@LaunchedEffect
-            }
-            delay(1200)
+        busy = true
+        error = null
+        scope.launch {
+            val r = Passport.login(user.trim(), pass)
+            busy = false
+            if (r.ok) onLoggedIn() else error = r.message
         }
-    }
-
-    DisposableEffect(web) {
-        onDispose { (web.parent as? ViewGroup)?.removeView(web) }
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("登录") },
+                title = {},
                 navigationIcon = {
-                    IconButton(onClick = onClose) { Icon(AppIcons.Back, "返回") }
-                },
-                actions = {
-                    TextButton(onClick = {
-                        if (loggedIn()) onLoggedIn() else web.reload()
-                    }) { Text("重新加载") }
+                    IconButton(onClick = onClose) { Icon(AppIcons.Back, contentDescription = "返回") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -130,51 +92,159 @@ fun LoginScreen(onClose: () -> Unit, onLoggedIn: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(18.dp))
             Text(
-                "登录由抖音官方页面完成，本应用不接触账号密码。登录成功后会自动返回。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                "TikTok",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
             )
+            Spacer(Modifier.height(36.dp))
+
             Surface(
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Box(Modifier.fillMaxSize()) {
-                    AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
-                    if (!loaded || (progress in 1..99)) {
-                        // Shape-morphing 的加载指示器，不是转圈
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                Column(Modifier.padding(20.dp)) {
+                    FieldRow(
+                        icon = AppIcons.Profile,
+                        value = user,
+                        onValueChange = { user = it },
+                        placeholder = "用户名",
+                        imeAction = ImeAction.Next,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    FieldRow(
+                        icon = AppIcons.Key,
+                        value = pass,
+                        onValueChange = { pass = it },
+                        placeholder = "密码",
+                        imeAction = ImeAction.Done,
+                        visualTransformation = if (visible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailing = {
+                            IconButton(onClick = { visible = !visible }) {
+                                Icon(
+                                    if (visible) AppIcons.EyeOff else AppIcons.Eye,
+                                    contentDescription = if (visible) "隐藏密码" else "显示密码",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        },
+                        onDone = { submit() },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = { submit() },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) {
+                        if (busy) {
                             LoadingIndicator(
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(56.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(22.dp),
                             )
+                        } else {
+                            Text("登录")
                         }
                     }
                 }
             }
+
+            if (error != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    error!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+            Text(
+                "非官方客户端，与抖音及其公司无关联。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 24.dp),
+            )
         }
     }
 }
 
-private const val OPEN_LOGIN_JS = """
-(function(){
-  try {
-    var hits = document.querySelectorAll('div,span,button,a');
-    for (var i = 0; i < hits.length; i++) {
-      var t = (hits[i].innerText || '').trim();
-      if (t === '登录' || t === '登录/注册' || t === '立即登录') {
-        var r = hits[i].getBoundingClientRect();
-        if (r.width > 0 && r.width < 200 && r.height > 0) { hits[i].click(); return 'clicked'; }
-      }
+@Composable
+private fun FieldRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    imeAction: ImeAction,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    trailing: (@Composable () -> Unit)? = null,
+    onDone: () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                visualTransformation = visualTransformation,
+                keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                keyboardActions = KeyboardActions(onDone = { onDone() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(4.dp))
+            trailing()
+        }
     }
-  } catch (e) {}
-  return 'noop';
-})();
-"""
+}
