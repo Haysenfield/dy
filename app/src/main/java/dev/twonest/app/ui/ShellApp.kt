@@ -111,7 +111,7 @@ fun ShellApp() {
     var showVideo by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf(prefs.mode) }
     var showLogin by remember { mutableStateOf(false) }
-    var commentSheetOpen by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val isGuest = mode == Prefs.MODE_GUEST
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
@@ -232,9 +232,7 @@ fun ShellApp() {
     }
 
     LaunchedEffect(tab.id, desktopUa, mode) {
-        // 刷视频已经是全原生，不再为它创建网页；其余标签按需创建（一次只活一个页面）
-        // mode 也在 key 里：游客登录后，当前标签要能立刻把网页建起来
-        if (tab.id != "dy_feed" && !isGuest) tabs.ensure(tab, desktopUa)
+        // 四个标签全部原生，不再创建任何可见 WebView
         url = tabs.currentUrl(tab.id, tab.url)
         canGoBack = tabs.view(tab.id)?.canGoBack() == true
     }
@@ -253,8 +251,9 @@ fun ShellApp() {
         }
     }
 
-    BackHandler(enabled = canGoBack || showAccount || showProbe || showVideo || (isFeedTab && feedMode)) {
+    BackHandler(enabled = showSettings || showAccount || showProbe || showVideo || (isFeedTab && feedMode)) {
         when {
+            showSettings -> showSettings = false
             showVideo -> showVideo = false
             showProbe -> showProbe = false
             showAccount -> showAccount = false
@@ -292,29 +291,13 @@ fun ShellApp() {
         Scaffold(
             containerColor = if (isFeedTab) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
             bottomBar = {
-                // 评论区打开时底栏整条收起（下移淡出），不和面板叠在一起
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !commentSheetOpen,
-                    enter = androidx.compose.animation.slideInVertically { it } +
-                        androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.slideOutVertically { it } +
-                        androidx.compose.animation.fadeOut(),
-                ) {
                 Column {
-                    if (tab.showActions && !isFeedTab) {
-                        ActionBar(
-                            liked = liked[tab.id] == true,
-                            collected = collected[tab.id] == true,
-                            onAction = { perform(it) },
-                        )
-                    }
                     BottomNav(
                         app = app,
                         selected = tabIndex.coerceIn(0, app.tabs.lastIndex),
                         onSelect = { tabIndex = it },
                         dark = isFeedTab,
                     )
-                }
                 }
             },
         ) { inner ->
@@ -345,17 +328,13 @@ fun ShellApp() {
 
                 if (isGuest && !isFeedTab) {
                     GuestLock(
-                        title = "${tab.label}要登录",
-                        subtitle = "游客模式只能刷视频。登录一次，搜索、消息、主页、点赞和评论都能用。",
+                        title = "请登录使用",
+                        subtitle = "游客模式只能刷视频",
                         onLogin = { showLogin = true },
                     )
                 } else if (isFeedTab && !feedMode) {
                     // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
-                    VideoScreen(
-                        api = api,
-                        onLogin = { showLogin = true },
-                        onSheetVisible = { commentSheetOpen = it },
-                    )
+                    VideoScreen(api = api, onLogin = { showLogin = true })
                 } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
@@ -392,79 +371,22 @@ fun ShellApp() {
                         )
                     }
                 } else if (tab.searchable) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth(),
-                    ) {
-                        TopAppBar(
-                            title = { Text("搜索") },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ),
-                        )
-                        SearchDock(
-                            query = query,
-                            onQuery = { query = it },
-                            onSubmit = {
-                                val q = query.trim()
-                                if (q.isNotEmpty()) {
-                                    tab.searchUrl?.invoke(q)?.let { tabs.navigate(tab.id, it) }
-                                }
-                            },
-                            onMore = { sheetOpen = true },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                } else if (tab.id == "dy_msg" || tab.id == "dy_me") {
-                    MediumFlexibleTopAppBar(
-                        title = { Text(if (tab.id == "dy_msg") "消息" else "我") },
-                        subtitle = {
-                            Text(if (tab.id == "dy_msg") "私信与通知" else "主页、喜欢与收藏")
-                        },
-                        actions = {
-                            IconButton(onClick = { sheetOpen = true }) {
-                                Icon(AppIcons.More, contentDescription = "设置")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        modifier = Modifier.align(Alignment.TopCenter),
+                    NativeSearchScreen(prefs)
+                } else if (tab.id == "dy_msg") {
+                    NativeMessagesScreen(
+                        onLogin = if (isGuest) ({ { showLogin = true } }) else null,
                     )
-                } else {
-                    FloatingTools(
-                        onRefresh = { tabs.reload(tab.id) },
-                        onBack = { tabs.goBack(tab.id) },
-                        onMore = { sheetOpen = true },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    )
-                }
-
-                val percent = tabs.progress[tab.id] ?: 0
-                if (percent < 100 && !(isFeedTab && !feedMode) && !(isGuest && !isFeedTab)) {
-                    LinearWavyProgressIndicator(
-                        progress = { percent / 100f },
-                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                    )
+                } else if (tab.id == "dy_me") {
+                    NativeProfileScreen(onOpenSettings = { showSettings = true })
                 }
             }
         }
 
         if (sheetOpen) {
             SettingsSheet(
-                onOpenAccount = {
-                    sheetOpen = false
-                    showAccount = true
-                },
-                onOpenProbe = {
-                    sheetOpen = false
-                    showProbe = true
-                },
-                onOpenVideo = {
-                    sheetOpen = false
-                    showVideo = true
-                },
+                onOpenAccount = { sheetOpen = false; showAccount = true },
+                onOpenProbe = { sheetOpen = false; showProbe = true },
+                onOpenVideo = { sheetOpen = false; showVideo = true },
                 app = app,
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; prefs.themeMode = it },
@@ -481,56 +403,81 @@ fun ShellApp() {
                 onDesktopUa = { value ->
                     desktopUa = value
                     prefs.setDesktopUa(app.id, value)
-                    tabs.setDesktopUa(tab.id, value)
                 },
-                onOpenInBrowser = {
-                    val target = tabs.currentUrl(tab.id, tab.url)
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                },
+                onOpenInBrowser = { },
                 onClearSite = { tabs.clearAllSiteData(tab.id, app.name) },
                 onDismiss = { sheetOpen = false },
             )
         }
 
+        // ---------- 设置（二级页面）
+        if (showSettings) {
+            SecondaryPage(onClose = { showSettings = false }) { close ->
+                SettingsScreen(
+                    dark = dark,
+                    onDarkChange = {
+                        themeMode = if (it) 2 else 1
+                        prefs.themeMode = themeMode
+                    },
+                    adFilter = adFilter,
+                    onAdFilter = {
+                        adFilter = it
+                        prefs.adFilter = it
+                        tabs.adFilter = it
+                        tabs.reinject()
+                    },
+                    desktopUa = desktopUa,
+                    onDesktopUa = { value ->
+                        desktopUa = value
+                        prefs.setDesktopUa(app.id, value)
+                    },
+                    onOpenAccount = { showAccount = true },
+                    onClearSite = { tabs.clearAllSiteData(tab.id, app.name) },
+                    onOpenProbe = { showProbe = true },
+                    onOpenVideo = { showVideo = true },
+                    onClose = close,
+                )
+            }
+        }
+
         if (showAccount) {
-            AccountScreen(
-                app = app,
-                desktopUa = desktopUa,
-                onClose = { showAccount = false },
-            )
+            SecondaryPage(onClose = { showAccount = false }) { close ->
+                AccountScreen(app = app, desktopUa = desktopUa, onClose = close)
+            }
         }
 
         if (showProbe) {
-            ProbeScreen(onClose = { showProbe = false })
+            SecondaryPage(onClose = { showProbe = false }) { close ->
+                ProbeScreen(onClose = close)
+            }
         }
         }
 
         if (showLogin) {
-            LoginScreen(
-                api = api,
-                onClose = { showLogin = false },
-                onLoggedIn = {
-                    showLogin = false
-                    mode = Prefs.MODE_USER
-                    prefs.mode = Prefs.MODE_USER
-                },
-            )
+            SecondaryPage(onClose = { showLogin = false }) { close ->
+                LoginScreen(
+                    api = api,
+                    onClose = close,
+                    onLoggedIn = {
+                        showLogin = false
+                        mode = Prefs.MODE_USER
+                        prefs.mode = Prefs.MODE_USER
+                    },
+                )
+            }
         }
 
         if (showVideo) {
-            VideoScreen(
-                api = api,
-                onClose = { showVideo = false },
-                onLogin = {
-                    showVideo = false
-                    showAccount = true
-                },
-            )
+            SecondaryPage(onClose = { showVideo = false }) { close ->
+                VideoScreen(
+                    api = api,
+                    onClose = close,
+                    onLogin = {
+                        showVideo = false
+                        showAccount = true
+                    },
+                )
+            }
         }
     }
 }

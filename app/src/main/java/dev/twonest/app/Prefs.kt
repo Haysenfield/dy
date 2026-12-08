@@ -34,6 +34,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AD_FILTER, true)
         set(value) = sp.edit { putBoolean(KEY_AD_FILTER, value) }
 
+    /** 搜索历史：最近 12 条，新的在最前 */
+    fun searchHistory(): List<String> =
+        sp.getString(KEY_SEARCH, "").orEmpty().split("\n").filter { it.isNotBlank() }
+
+    fun addSearch(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val next = (listOf(q) + searchHistory()).distinct().take(12)
+        sp.edit { putString(KEY_SEARCH, next.joinToString("\n")) }
+    }
+
+    fun clearSearch() = sp.edit { remove(KEY_SEARCH) }
+
     fun desktopUa(siteId: String, fallback: Boolean): Boolean =
         sp.getBoolean(KEY_UA_PREFIX + siteId, fallback)
 
@@ -46,6 +59,7 @@ class Prefs(context: Context) {
         const val MODE_GUEST = 2
 
         private const val KEY_MODE = "usage_mode"
+        private const val KEY_SEARCH = "search_history"
         private const val KEY_THEME = "theme_mode"
         const val KEY_MOTION = "expressive_motion"
         const val KEY_AD_FILTER = "ad_filter"

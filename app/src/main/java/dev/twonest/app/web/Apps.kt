@@ -130,7 +130,7 @@ object Apps {
         tabs = listOf(
             TabSpec(
                 id = "dy_feed",
-                label = "刷视频",
+                label = "推荐",
                 url = "https://www.douyin.com/?recommend=1",
                 icon = TabIcon.Play,
                 css = AD_CSS + FULL_BLEED_CSS,

@@ -64,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -380,7 +381,21 @@ fun VideoScreen(
     }
 
     commentFor?.let { aweme ->
-        CommentPanel(
+        // 用全屏 Dialog 承载面板：它铺在窗口层，能把底栏一起盖住
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { closeComments() },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            val dialogView = LocalView.current
+            LaunchedEffect(Unit) {
+                // 不要系统那层半透明遮罩，视频保持原亮度
+                (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)
+                    ?.window?.setDimAmount(0f)
+            }
+            CommentPanel(
             api = api,
             aweme = aweme,
             loggedIn = api.isLoggedIn(),
@@ -400,7 +415,8 @@ fun VideoScreen(
                     else -> settleTo(halfPx, false)
                 }
             },
-        )
+            )
+        }
     }
 }
 
