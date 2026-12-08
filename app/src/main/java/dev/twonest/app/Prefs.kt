@@ -22,6 +22,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_MOTION, true)
         set(value) = sp.edit { putBoolean(KEY_MOTION, value) }
 
+    /**
+     * 首次启动的使用模式：0 = 还没选，1 = 登录用户，2 = 游客。
+     * 游客只能刷视频，其余入口一律引导登录。
+     */
+    var mode: Int
+        get() = sp.getInt(KEY_MODE, MODE_UNSET)
+        set(value) = sp.edit { putInt(KEY_MODE, value) }
+
     var adFilter: Boolean
         get() = sp.getBoolean(KEY_AD_FILTER, true)
         set(value) = sp.edit { putBoolean(KEY_AD_FILTER, value) }
@@ -32,8 +40,13 @@ class Prefs(context: Context) {
     fun setDesktopUa(siteId: String, desktop: Boolean) =
         sp.edit { putBoolean(KEY_UA_PREFIX + siteId, desktop) }
 
-    private companion object {
-        const val KEY_THEME = "theme_mode"
+    companion object {
+        const val MODE_UNSET = 0
+        const val MODE_USER = 1
+        const val MODE_GUEST = 2
+
+        private const val KEY_MODE = "usage_mode"
+        private const val KEY_THEME = "theme_mode"
         const val KEY_MOTION = "expressive_motion"
         const val KEY_AD_FILTER = "ad_filter"
         const val KEY_UA_PREFIX = "ua_"

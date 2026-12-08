@@ -4,7 +4,10 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,6 +24,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,10 +50,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -195,7 +205,14 @@ fun VideoScreen(
                 }
                 if (view.resizeMode != mode) view.resizeMode = mode
             },
-            modifier = Modifier.fillMaxSize(),
+            // 拖动时整块画面轻微缩小 + 压暗：换页不再像突然切图
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val p = pager.currentPageOffsetFraction.absoluteValue.coerceIn(0f, 1f)
+                val scale = 1f - 0.05f * p
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - 0.22f * p
+            },
         )
 
         if (loading) {
@@ -219,6 +236,10 @@ fun VideoScreen(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
                 beyondViewportPageCount = 1,
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pager,
+                    pagerSnapDistance = PagerSnapDistance.atMost(1),
+                ),
             ) { page ->
                 val item = items[page]
                 PageOverlay(
@@ -291,9 +312,11 @@ fun VideoScreen(
     }
 
     commentFor?.let { aweme ->
-        CommentSheet(
+        CommentPanel(
             api = api,
             aweme = aweme,
+            loggedIn = api.isLoggedIn(),
+            onLogin = { commentFor = null; onLogin?.invoke() },
             onDismiss = { commentFor = null },
         )
     }
@@ -403,10 +426,19 @@ private fun RailButton(
     }
 }
 
-/** 原生评论面板：真列表，不是网页 */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 原生评论面板。两种高度：半屏（默认）与全屏，拖上面的小横条切换。
+ * 登录后底部有输入框，直接调站点的发布接口；游客看到的是「去登录」。
+ */
 @Composable
-private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
+private fun CommentPanel(
+    api: Api,
+    aweme: Api.Aweme,
+    loggedIn: Boolean,
+    onLogin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = remember(aweme.id) { mutableStateListOf<Api.Comment>() }
     var cursor by remember(aweme.id) { mutableStateOf(0L) }
@@ -414,6 +446,16 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
     var loading by remember(aweme.id) { mutableStateOf(false) }
     // 服务端分页靠 insert_ids（上一页的评论 id），不带就只给第一页
     var lastIds by remember(aweme.id) { mutableStateOf(emptyList<String>()) }
+
+    var expanded by remember { mutableStateOf(false) }
+    val cfg = LocalConfiguration.current
+    val density = LocalDensity.current
+    val screenH = cfg.screenHeightDp.dp
+    val height by animateDpAsState(
+        targetValue = if (expanded) screenH * 0.92f else screenH * 0.52f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        label = "sheetHeight",
+    )
 
     suspend fun load() {
         if (loading) return
@@ -425,7 +467,6 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
             list.addAll(add)
             lastIds = page.items.takeLast(20).map { it.id }
             cursor = page.cursor
-            // 服务端说没有了、但这一页还是满的，就再试一次；真给空了才收手
             hasMore = page.hasMore || add.isNotEmpty()
         } else {
             hasMore = false
@@ -435,21 +476,88 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
 
     LaunchedEffect(aweme.id) { if (list.isEmpty()) load() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().height(520.dp)) {
-            Text(
-                "${aweme.comment} 条评论",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    // ---------- 发评论
+    var draft by remember(aweme.id) { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize()) {
+        // 遮罩：半屏时更暗，全屏时轻一点
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (expanded) 0.30f else 0.45f))
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // 小横条：按住上下滑切换半屏 / 全屏
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .pointerInput(expanded) {
+                        var acc = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { acc = 0f },
+                            onVerticalDrag = { change, dy ->
+                                change.consume()
+                                acc += dy
+                            },
+                            onDragEnd = {
+                                val threshold = with(density) { 36.dp.toPx() }
+                                when {
+                                    acc < -threshold -> expanded = true
+                                    acc > threshold && expanded -> expanded = false
+                                    acc > threshold -> onDismiss()
+                                }
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .width(44.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${aweme.comment} 条评论",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (expanded) "下滑回到半屏" else "上滑看全屏",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp)) {
                 items(list, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                         CoverImage(c.avatar, Modifier.size(38.dp), CircleShape)
                         Spacer(Modifier.width(10.dp))
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                c.user,
+                                c.user.ifBlank { "抖音用户" },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -458,18 +566,14 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                if (list.isEmpty() && !loading && !hasMore) {
+                if (list.isEmpty() && !loading) {
                     item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
-                            Text(
-                                "没有拉到评论（可能是页面还没拿到 UIFID）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(onClick = { hasMore = true; scope.launch { load() } }) {
-                                Text("重试")
-                            }
-                        }
+                        Text(
+                            "没有拉到评论（可能是页面还没拿到 UIFID）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 18.dp),
+                        )
                     }
                 }
                 if (hasMore) {
@@ -481,17 +585,80 @@ private fun CommentSheet(api: Api, aweme: Api.Aweme, onDismiss: () -> Unit) {
                             Text(if (loading) "加载中…" else "加载更多")
                         }
                     }
-                } else if (list.size <= 20) {
-                    item {
-                        Text(
-                            "就这些了（共 ${list.size} 条）。服务端没再给下一页，可能是视频本身或匿名访问的限制",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    }
                 }
-                item { Spacer(Modifier.height(24.dp)) }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+
+            // ---------- 底部输入
+            if (loggedIn) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("说点什么…") },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(22.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        enabled = draft.isNotBlank() && !sending,
+                        onClick = {
+                            val text = draft.trim()
+                            if (text.isEmpty()) return@TextButton
+                            sending = true
+                            scope.launch {
+                                val (result, posted) = api.publishComment(aweme.id, text)
+                                when (result) {
+                                    is Api.WriteResult.Ok -> {
+                                        draft = ""
+                                        // 服务端回的那条放最上面；没回就本地造一条
+                                        list.add(
+                                            0,
+                                            posted ?: Api.Comment(
+                                                id = "local-" + System.currentTimeMillis(),
+                                                text = text,
+                                                user = "我",
+                                                avatar = "",
+                                                like = 0,
+                                                replies = 0,
+                                                time = System.currentTimeMillis() / 1000,
+                                            ),
+                                        )
+                                    }
+                                    is Api.WriteResult.NeedLogin -> {
+                                        onDismiss()
+                                        onLogin()
+                                    }
+                                    is Api.WriteResult.Failed -> {
+                                        Toast.makeText(
+                                            context,
+                                            "发送失败：" + result.msg.ifBlank { "code=" + result.code },
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                sending = false
+                            }
+                        },
+                    ) { Text(if (sending) "发送中…" else "发送") }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "登录后才能评论",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { onDismiss(); onLogin() }) { Text("去登录") }
+                }
             }
         }
     }

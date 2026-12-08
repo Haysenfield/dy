@@ -109,6 +109,9 @@ fun ShellApp() {
     var showAccount by remember { mutableStateOf(false) }
     var showProbe by remember { mutableStateOf(false) }
     var showVideo by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(prefs.mode) }
+    var showLogin by remember { mutableStateOf(false) }
+    val isGuest = mode == Prefs.MODE_GUEST
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
     var feedLoading by remember { mutableStateOf(false) }
@@ -229,7 +232,7 @@ fun ShellApp() {
 
     LaunchedEffect(tab.id, desktopUa) {
         // 刷视频已经是全原生，不再为它创建网页；其余标签按需创建（一次只活一个页面）
-        if (tab.id != "dy_feed") tabs.ensure(tab, desktopUa)
+        if (tab.id != "dy_feed" && !isGuest) tabs.ensure(tab, desktopUa)
         url = tabs.currentUrl(tab.id, tab.url)
         canGoBack = tabs.view(tab.id)?.canGoBack() == true
     }
@@ -274,6 +277,16 @@ fun ShellApp() {
     }
 
     TwoNestTheme(darkTheme = dark, expressiveMotion = expressive) {
+        if (mode == Prefs.MODE_UNSET) {
+            WelcomeScreen(
+                onGuest = {
+                    mode = Prefs.MODE_GUEST
+                    prefs.mode = Prefs.MODE_GUEST
+                    tabIndex = 0
+                },
+                onLogin = { showLogin = true },
+            )
+        } else {
         Scaffold(
             containerColor = if (isFeedTab) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
             bottomBar = {
@@ -319,9 +332,15 @@ fun ShellApp() {
                     }
                 }
 
-                if (isFeedTab && !feedMode) {
+                if (isGuest && !isFeedTab) {
+                    GuestLock(
+                        title = "${tab.label}要登录",
+                        subtitle = "游客模式只能刷视频。登录一次，搜索、消息、主页、点赞和评论都能用。",
+                        onLogin = { showLogin = true },
+                    )
+                } else if (isFeedTab && !feedMode) {
                     // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
-                    VideoScreen(api = api, onLogin = { showAccount = true })
+                    VideoScreen(api = api, onLogin = { showLogin = true })
                 } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
@@ -408,7 +427,7 @@ fun ShellApp() {
                 }
 
                 val percent = tabs.progress[tab.id] ?: 0
-                if (percent < 100 && !(isFeedTab && !feedMode)) {
+                if (percent < 100 && !(isFeedTab && !feedMode) && !(isGuest && !isFeedTab)) {
                     LinearWavyProgressIndicator(
                         progress = { percent / 100f },
                         modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
@@ -473,6 +492,18 @@ fun ShellApp() {
 
         if (showProbe) {
             ProbeScreen(onClose = { showProbe = false })
+        }
+        }
+
+        if (showLogin) {
+            LoginScreen(
+                onClose = { showLogin = false },
+                onLoggedIn = {
+                    showLogin = false
+                    mode = Prefs.MODE_USER
+                    prefs.mode = Prefs.MODE_USER
+                },
+            )
         }
 
         if (showVideo) {

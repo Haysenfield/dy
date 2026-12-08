@@ -220,6 +220,28 @@ object SiteScript {
       return JSON.stringify({ok: true, req: {http: r.status, env: env(body), sample: body ? null : text.slice(0, 400)}, sign: signInfo(a)});
     })();"""
 
+    /** 发评论。字段照站点自己的表单拼，服务端一句话就能看出行不行 */
+    const val PUBLISH = """(async function(){
+      $COMMON
+      var id = /*ID*/;
+      var body = 'aweme_id=' + encodeURIComponent(id) +
+        '&text=' + encodeURIComponent(/*TEXT*/) +
+        '&text_extra=%5B%5D&reply_id=&aweme_type=0';
+      var r = await fetch('/aweme/v1/web/comment/publish/?aid=6383&device_platform=webapp&aweme_id=' + encodeURIComponent(id), {
+        method: 'POST', credentials: 'include',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body
+      });
+      var text = await r.text();
+      var b = null; try { b = JSON.parse(text); } catch (e) {}
+      var c = b && b.comment;
+      return JSON.stringify({
+        ok: true,
+        req: {http: r.status, env: env(b), sample: b ? null : text.slice(0, 200)},
+        comment: c ? {id: str(c.cid), text: str(c.text), user: str(c.user && c.user.nickname)} : null
+      });
+    })();"""
+
     /** 拿某条随机视频页，从可见 DOM 里抠一个 video id 回来（探针的入口） */
     const val PICK_ID = """(async function(){
       function pick(){
@@ -285,6 +307,9 @@ object SiteScript {
         )
 
     fun pickIdScript(): String = wrap(PICK_ID)
+
+    fun publishScript(id: String, text: String): String =
+        wrap(PUBLISH.replace("/*ID*/", jsString(id)).replace("/*TEXT*/", jsString(text)))
 
     /** 缩进对齐 + 塞入公共前置（用 replace 而不是模板插值，避免 $ 被 Kotlin 解释） */
     private fun wrap(body: String): String =
