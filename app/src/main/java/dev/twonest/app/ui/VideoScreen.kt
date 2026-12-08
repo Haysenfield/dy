@@ -3,7 +3,10 @@ package dev.twonest.app.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerDefaults
@@ -51,7 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +66,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,6 +97,7 @@ fun VideoScreen(
     initial: List<Api.Aweme> = emptyList(),
     onClose: (() -> Unit)? = null,
     onLogin: (() -> Unit)? = null,
+    onSheetVisible: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,6 +107,51 @@ fun VideoScreen(
     var loading by remember { mutableStateOf(initial.isEmpty()) }
     var commentFor by remember { mutableStateOf<Api.Aweme?>(null) }
     var loginPrompt by remember { mutableStateOf(false) }
+
+    // 评论面板：一个高度锚点 + 拖动偏移，视频跟着它一起上移
+    val cfg = LocalConfiguration.current
+    val density = LocalDensity.current
+    val screenPx = with(density) { cfg.screenHeightDp.dp.toPx() }
+    val halfPx = screenPx * 0.52f
+    val fullPx = screenPx * 0.92f
+    val sheetAnchor = remember { Animatable(0f) }
+    var sheetDrag by remember { mutableStateOf(0f) }
+    var sheetExpanded by remember { mutableStateOf(false) }
+    val sheetHeight = (sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx)
+
+    // 用 derivedState 只失效绘制层：拖横条时不整页重组
+    val liftState = remember {
+        androidx.compose.runtime.derivedStateOf {
+            -((sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx) * 0.30f)
+        }
+    }
+
+    fun openComments(item: Api.Aweme) {
+        commentFor = item
+        sheetExpanded = false
+        sheetDrag = 0f
+        onSheetVisible?.invoke(true)
+        scope.launch { sheetAnchor.animateTo(halfPx, spring(0.82f, 380f)) }
+    }
+
+    fun settleTo(target: Float, expandedFlag: Boolean) {
+        scope.launch {
+            sheetAnchor.snapTo(sheetHeight)
+            sheetDrag = 0f
+            sheetExpanded = expandedFlag
+            sheetAnchor.animateTo(target, spring(0.82f, 380f))
+        }
+    }
+
+    fun closeComments() {
+        scope.launch {
+            sheetDrag = 0f
+            sheetAnchor.animateTo(0f, spring(0.9f, 420f))
+            commentFor = null
+            sheetExpanded = false
+            onSheetVisible?.invoke(false)
+        }
+    }
 
     val liked = remember { mutableStateListOf<String>() }
 
@@ -187,6 +241,13 @@ fun VideoScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
 
+        // 视频与覆盖层一起吃同一个位移：评论面板起来时，画面整体往上让位
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationY = liftState.value },
+        ) {
+
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
         val portrait = current == null || current.height <= 0 || current.height >= current.width
         AndroidView(
@@ -259,7 +320,7 @@ fun VideoScreen(
                             }
                         }
                     },
-                    onComment = { commentFor = item },
+                    onComment = { openComments(item) },
                     onCollect = {
                         Toast.makeText(context, "收藏要登录后走网页按钮，M3 先不做", Toast.LENGTH_SHORT).show()
                     },
@@ -280,7 +341,9 @@ fun VideoScreen(
             }
         }
 
-        // 顶栏：独立打开时留一个返回；作为标签页时不占位置
+        }   // 移动层结束
+
+        // 顶栏：独立打开时留一个返回；作为标签页时不占位置（不跟着上移）
         if (onClose != null) {
             Row(
                 modifier = Modifier
@@ -312,13 +375,41 @@ fun VideoScreen(
         )
     }
 
+    // 返回键 / 侧滑返回：先关评论区（API 34+ 有预测性动画，低版本等同于普通返回）
+    val panelOpen = commentFor != null
+    PredictiveBackHandler(enabled = panelOpen) { progress ->
+        try {
+            progress.collect { ev ->
+                sheetDrag = 0f
+                sheetAnchor.snapTo((1f - ev.progress.coerceIn(0f, 1f)) * halfPx)
+            }
+            closeComments()
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            sheetAnchor.animateTo(halfPx, spring(0.82f, 380f))
+        }
+    }
+
     commentFor?.let { aweme ->
         CommentPanel(
             api = api,
             aweme = aweme,
             loggedIn = api.isLoggedIn(),
-            onLogin = { commentFor = null; onLogin?.invoke() },
-            onDismiss = { commentFor = null },
+            heightPx = sheetHeight,
+            expanded = sheetExpanded,
+            onLogin = { closeComments(); onLogin?.invoke() },
+            onDismiss = { closeComments() },
+            onDragBy = { dy ->
+                sheetDrag = (sheetDrag - dy).coerceIn(-sheetAnchor.value, fullPx - sheetAnchor.value)
+            },
+            onRequestExpand = { settleTo(fullPx, true) },
+            onDragEnd = {
+                val h = sheetHeight
+                when {
+                    h < halfPx * 0.55f -> closeComments()
+                    h > (halfPx + fullPx) / 2f -> settleTo(fullPx, true)
+                    else -> settleTo(halfPx, false)
+                }
+            },
         )
     }
 }
@@ -428,35 +519,31 @@ private fun RailButton(
 }
 
 /**
- * 原生评论面板。两种高度：半屏（默认）与全屏，拖上面的小横条切换。
- * 登录后底部有输入框，直接调站点的发布接口；游客看到的是「去登录」。
+ * 原生评论面板。高度由父级动画驱动（半屏 52% / 全屏 92%）。
+ * 拖小横条切换高度，往下拖过头关闭；点上方视频区域也能关。
  */
 @Composable
 private fun CommentPanel(
     api: Api,
     aweme: Api.Aweme,
     loggedIn: Boolean,
+    heightPx: Float,
+    expanded: Boolean,
     onLogin: () -> Unit,
     onDismiss: () -> Unit,
+    onDragBy: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onRequestExpand: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val list = remember(aweme.id) { mutableStateListOf<Api.Comment>() }
     var cursor by remember(aweme.id) { mutableStateOf(0L) }
     var hasMore by remember(aweme.id) { mutableStateOf(true) }
     var loading by remember(aweme.id) { mutableStateOf(false) }
     // 服务端分页靠 insert_ids（上一页的评论 id），不带就只给第一页
     var lastIds by remember(aweme.id) { mutableStateOf(emptyList<String>()) }
-
-    var expanded by remember { mutableStateOf(false) }
-    val cfg = LocalConfiguration.current
-    val density = LocalDensity.current
-    val screenH = cfg.screenHeightDp.dp
-    val height by animateDpAsState(
-        targetValue = if (expanded) screenH * 0.92f else screenH * 0.52f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
-        label = "sheetHeight",
-    )
 
     suspend fun load() {
         if (loading) return
@@ -477,16 +564,47 @@ private fun CommentPanel(
 
     LaunchedEffect(aweme.id) { if (list.isEmpty()) load() }
 
-    // ---------- 发评论
     var draft by remember(aweme.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
 
+    fun send() {
+        val text = draft.trim()
+        if (text.isEmpty() || sending) return
+        sending = true
+        scope.launch {
+            val (result, posted) = api.publishComment(aweme.id, text)
+            when (result) {
+                is Api.WriteResult.Ok -> {
+                    draft = ""
+                    list.add(
+                        0,
+                        posted ?: Api.Comment(
+                            id = "local-" + System.currentTimeMillis(),
+                            text = text,
+                            user = "我",
+                            avatar = "",
+                            like = 0,
+                            replies = 0,
+                            time = System.currentTimeMillis() / 1000,
+                        ),
+                    )
+                }
+                is Api.WriteResult.NeedLogin -> { onDismiss(); onLogin() }
+                is Api.WriteResult.Failed -> Toast.makeText(
+                    context,
+                    "发送失败：" + result.msg.ifBlank { "code=" + result.code },
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            sending = false
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        // 遮罩：半屏时更暗，全屏时轻一点
+        // 上方视频区域：点一下就关（不压暗，画面保持原亮度）
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (expanded) 0.30f else 0.45f))
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         )
 
@@ -494,48 +612,42 @@ private fun CommentPanel(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(height)
+                .height(with(density) { heightPx.toDp() })
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            // 小横条：按住上下滑切换半屏 / 全屏
+            // 小横条：上下拖切换半屏 / 全屏，拖过头关闭
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .height(20.dp)
                     .pointerInput(expanded) {
-                        var acc = 0f
                         detectVerticalDragGestures(
-                            onDragStart = { acc = 0f },
                             onVerticalDrag = { change, dy ->
                                 change.consume()
-                                acc += dy
+                                onDragBy(dy)
                             },
-                            onDragEnd = {
-                                val threshold = with(density) { 36.dp.toPx() }
-                                when {
-                                    acc < -threshold -> expanded = true
-                                    acc > threshold && expanded -> expanded = false
-                                    acc > threshold -> onDismiss()
-                                }
-                            },
+                            onDragEnd = { onDragEnd() },
                         )
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     Modifier
-                        .width(44.dp)
+                        .width(40.dp)
                         .height(5.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
                 )
             }
 
+            // 标题行：计数在左，X 在右，和横条贴得近但不重叠
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -543,15 +655,17 @@ private fun CommentPanel(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(Modifier.weight(1f))
-                Text(
-                    if (expanded) "下滑回到半屏" else "上滑看全屏",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        AppIcons.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
 
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
                 items(list, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                         CoverImage(c.avatar, Modifier.size(38.dp), CircleShape)
@@ -590,62 +704,52 @@ private fun CommentPanel(
                 item { Spacer(Modifier.height(8.dp)) }
             }
 
-            // ---------- 底部输入
             if (loggedIn) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // 输入框照抖音的样子：一条灰色胶囊，左边提示语，右边表情
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .height(46.dp),
                 ) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("说点什么…") },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(22.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        enabled = draft.isNotBlank() && !sending,
-                        onClick = {
-                            val text = draft.trim()
-                            if (text.isEmpty()) return@TextButton
-                            sending = true
-                            scope.launch {
-                                val (result, posted) = api.publishComment(aweme.id, text)
-                                when (result) {
-                                    is Api.WriteResult.Ok -> {
-                                        draft = ""
-                                        // 服务端回的那条放最上面；没回就本地造一条
-                                        list.add(
-                                            0,
-                                            posted ?: Api.Comment(
-                                                id = "local-" + System.currentTimeMillis(),
-                                                text = text,
-                                                user = "我",
-                                                avatar = "",
-                                                like = 0,
-                                                replies = 0,
-                                                time = System.currentTimeMillis() / 1000,
-                                            ),
+                    Row(
+                        modifier = Modifier.padding(start = 18.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.weight(1f).onFocusChanged {
+                                if (it.isFocused) onRequestExpand()
+                            },
+                            maxLines = 2,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { send() }),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (draft.isEmpty()) {
+                                        Text(
+                                            "发条友善的评论",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    is Api.WriteResult.NeedLogin -> {
-                                        onDismiss()
-                                        onLogin()
-                                    }
-                                    is Api.WriteResult.Failed -> {
-                                        Toast.makeText(
-                                            context,
-                                            "发送失败：" + result.msg.ifBlank { "code=" + result.code },
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
+                                    inner()
                                 }
-                                sending = false
-                            }
-                        },
-                    ) { Text(if (sending) "发送中…" else "发送") }
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        SmileyIcon(
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             } else {
                 Row(
@@ -662,6 +766,33 @@ private fun CommentPanel(
                 }
             }
         }
+    }
+}
+
+/** 输入框右侧那个笑脸：画出来比塞一个 emoji 更稳 */
+@Composable
+private fun SmileyIcon(tint: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = size.minDimension * 0.075f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
+        drawCircle(
+            color = tint,
+            radius = (size.minDimension - sw) / 2f,
+            style = stroke,
+        )
+        drawCircle(color = tint, radius = sw * 0.9f, center = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.40f))
+        drawCircle(color = tint, radius = sw * 0.9f, center = androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.40f))
+        drawArc(
+            color = tint,
+            startAngle = 25f,
+            sweepAngle = 130f,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.34f),
+            size = androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.34f),
+            style = stroke,
+        )
     }
 }
 

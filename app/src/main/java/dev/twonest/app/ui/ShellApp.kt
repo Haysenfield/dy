@@ -111,6 +111,7 @@ fun ShellApp() {
     var showVideo by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf(prefs.mode) }
     var showLogin by remember { mutableStateOf(false) }
+    var commentSheetOpen by remember { mutableStateOf(false) }
     val isGuest = mode == Prefs.MODE_GUEST
     var feedMode by rememberSaveable { mutableStateOf(false) } // 刷视频：false=原生流，true=网页
     var feedItems by remember { mutableStateOf<List<FeedCard>>(emptyList()) }
@@ -291,6 +292,14 @@ fun ShellApp() {
         Scaffold(
             containerColor = if (isFeedTab) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
             bottomBar = {
+                // 评论区打开时底栏整条收起（下移淡出），不和面板叠在一起
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !commentSheetOpen,
+                    enter = androidx.compose.animation.slideInVertically { it } +
+                        androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.slideOutVertically { it } +
+                        androidx.compose.animation.fadeOut(),
+                ) {
                 Column {
                     if (tab.showActions && !isFeedTab) {
                         ActionBar(
@@ -305,6 +314,7 @@ fun ShellApp() {
                         onSelect = { tabIndex = it },
                         dark = isFeedTab,
                     )
+                }
                 }
             },
         ) { inner ->
@@ -341,7 +351,11 @@ fun ShellApp() {
                     )
                 } else if (isFeedTab && !feedMode) {
                     // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
-                    VideoScreen(api = api, onLogin = { showLogin = true })
+                    VideoScreen(
+                        api = api,
+                        onLogin = { showLogin = true },
+                        onSheetVisible = { commentSheetOpen = it },
+                    )
                 } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
