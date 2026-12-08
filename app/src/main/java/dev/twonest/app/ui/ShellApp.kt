@@ -230,8 +230,9 @@ fun ShellApp() {
         chooser.launch = { intent -> filePicker.launch(intent) }
     }
 
-    LaunchedEffect(tab.id, desktopUa) {
+    LaunchedEffect(tab.id, desktopUa, mode) {
         // 刷视频已经是全原生，不再为它创建网页；其余标签按需创建（一次只活一个页面）
+        // mode 也在 key 里：游客登录后，当前标签要能立刻把网页建起来
         if (tab.id != "dy_feed" && !isGuest) tabs.ensure(tab, desktopUa)
         url = tabs.currentUrl(tab.id, tab.url)
         canGoBack = tabs.view(tab.id)?.canGoBack() == true
