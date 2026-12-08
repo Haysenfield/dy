@@ -173,3 +173,27 @@ M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面�
 | 发烫 | 隐藏页 `mediaPlaybackRequiresUserGesture=false`，抖音首页在自己放视频；后台还在解码 | 隐藏页禁止自动播放；播放器跟 Fragment 生命周期绑定，`ON_STOP` 立即暂停 |
 | 评论区空 | 评论靠 `UIFID`，页面刚提交时这个 Cookie 还没写下来，第一次请求 200 但空正文 | `Api.comments` 空结果时等 UIFID 再试，最多 3 次；界面给「重试」而不是空白 |
 | 横屏视频被裁 | `RESIZE_MODE_ZOOM` 一律铺满 | 竖屏 `ZOOM`，横屏/方形 `FIT`（留黑边，不裁画面），比例取自 `video.width/height` |
+
+## M2 登录 / 游客（`v0.12.1-m2`）
+
+首次启动（`Prefs.mode == 0`）显示欢迎页：
+
+- 选择控件是 M3E 的 **ButtonGroup + `toggleableItem`**：未选中是圆角方形，按下 / 选中时形变成圆形；
+  两个按钮连成一条（connected）
+- 「登录」→ 官方登录页；「游客」→ 直接进 App
+- 游客：只有刷视频可用。搜索 / 消息 / 我 一律显示原生锁定页 + 「去登录」
+- 登录成功判定：CookieManager 里出现 `sessionid` / `sid_tt`，**不调任何账号接口**；
+  轮询到就自动收起登录页并把模式切成用户
+
+登录页为什么必须露网页：扫码、验证码、短信校验全在抖音自己的页面里，客户端拿不到合法登录态。
+能做的是把它包得像原生：自己的顶栏、圆角容器、加载时的 **Shape-Morphing LoadingIndicator**、
+成功后自动关闭。页面加载完会尝试替用户点一下「登录」入口。
+
+## M3.2 评论与切页动画（`v0.12.1-m2`）
+
+- 评论面板自绘两种高度：**半屏 52% / 全屏 92%**，按住顶部小横条上下拖切换；
+  往下拖过半屏再松手 = 关闭。高度用 spring（damping 0.82）过渡
+- 登录后底部有输入框，直接 POST `/aweme/v1/web/comment/publish/`（表单字段照站点自己的拼法）；
+  成功把服务端返回的评论插到列表头，`status_code=8` 走登录引导
+- 切页动画：`VerticalPager` 用 `PagerSnapDistance.atMost(1)`（一次只翻一条），
+  拖动时整块画面 `scale 1→0.95`、`alpha 1→0.78`，换页不再是硬切
