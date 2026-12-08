@@ -36,7 +36,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           set -o pipefail
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       # 构建挂了也把 Kotlin 报错写进 job summary，省得每次靠人抄日志
       - name: Compile errors
@@ -53,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: app/build/outputs/apk/**/*.apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Publish release
@@ -61,7 +61,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.event.repository.name }} ${{ github.ref_name }}
-          files: app/build/outputs/apk/**/*.apk
+          files: app/build/outputs/apk/release/*.apk
 
       - name: Upload build reports
         if: failure()

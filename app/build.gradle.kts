@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.19.2-m2"
+        versionName = "0.20.0-m2"
     }
 
     // 固定签名：CI 每次构建都用同一把密钥，升级安装不会因签名不一致被拒。
@@ -34,7 +34,9 @@ android {
         }
 
         release {
-            isMinifyEnabled = false
+            // 目标是 16MB 以内：R8 + 资源压缩，体积能砍掉一半
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("stable")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

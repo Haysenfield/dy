@@ -124,7 +124,7 @@ fun LoginScreen(
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = WebViewClient()
             webChromeClient = object : WebChromeClient() {}
-            loadUrl("https://www.douyin.com/")
+            loadUrl("https://sso.douyin.com/login/")
         }
     }
 
@@ -209,7 +209,7 @@ fun LoginScreen(
                     ) {
                         Column {
                             Text(
-                                "在下面这个官方页面里登录，登录成功后会自动返回。",
+                                "抖音官方登录页：扫码或验证码都在这一页完成，登录成功后自动返回。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -397,6 +397,9 @@ private fun FieldRow(
     trailing: (@Composable () -> Unit)? = null,
     onDone: () -> Unit = {},
 ) {
+    // 占位符和输入文字共用同一个 style，避免字号 / 字体不一致
+    val style = MaterialTheme.typography.bodyLarge
+
     androidx.compose.foundation.layout.Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -408,31 +411,33 @@ private fun FieldRow(
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(14.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(
-                    placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                visualTransformation = visualTransformation,
-                keyboardOptions = KeyboardOptions(
-                    imeAction = imeAction,
-                    keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
-                ),
-                keyboardActions = KeyboardActions(onDone = { onDone() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
+            singleLine = true,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            visualTransformation = visualTransformation,
+            keyboardOptions = KeyboardOptions(
+                imeAction = imeAction,
+                keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = style,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
         if (trailing != null) {
             Spacer(Modifier.width(4.dp))
             trailing()

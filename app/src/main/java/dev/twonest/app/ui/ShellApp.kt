@@ -416,12 +416,12 @@ fun ShellApp() {
             navController = nav,
             startDestination = "none",
             enterTransition = {
-                slideInHorizontally(animationSpec = tween(300)) { it } + fadeIn(tween(300))
+                slideInHorizontally(animationSpec = tween(280)) { it / 4 } + fadeIn(tween(280))
             },
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },
             popExitTransition = {
-                slideOutHorizontally(animationSpec = tween(280)) { it } + fadeOut(tween(280))
+                slideOutHorizontally(animationSpec = tween(240)) { it / 4 } + fadeOut(tween(240))
             },
             modifier = Modifier.fillMaxSize(),
         ) {
