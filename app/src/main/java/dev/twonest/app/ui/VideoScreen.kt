@@ -358,16 +358,21 @@ fun VideoScreen(
 
 
         // 进度条放在覆盖层之上，才收得到拖动；跟着面板高度让位
-        VideoSeekBar(
-            position = posMs,
-            duration = durMs,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, bottom = 10.dp)
+        Box(
+            Modifier
+                .fillMaxSize()
                 .graphicsLayer { translationY = -panelHeight.value },
-            onSeek = { f -> player.seekTo((f * durMs).toLong()) },
-        )
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            VideoSeekBar(
+                position = posMs,
+                duration = durMs,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, bottom = 10.dp),
+                onSeek = { f -> player.seekTo((f * durMs).toLong()) },
+            )
+        }
 
         // 顶栏：独立打开时留一个返回；作为标签页时不占位置（不跟着上移）
         if (onClose != null) {

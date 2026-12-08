@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.twonest.app.R
 import dev.twonest.app.engine.Passport
-import dev.twonest.app.engine.UserAgents
+import dev.twonest.app.web.UserAgents
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
