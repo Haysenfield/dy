@@ -64,6 +64,12 @@ class Api(private val web: HiddenWeb) {
         return web.awaitDocument("douyin.com", timeoutMs)
     }
 
+    /** 登录通道自检：看站点把登录放在弹层、iframe 还是跳转里 */
+    suspend fun loginProbe(timeoutMs: Long = 25_000): String = withTimeout(timeoutMs) {
+        ensureReady()
+        web.evalAsync(SiteScript.loginProbeScript())
+    }
+
     /** 站点登录态：有 sessionid 才算真登录（UIFID 只是设备指纹，不算） */
     fun isLoggedIn(): Boolean = web.hasCookie("sessionid") || web.hasCookie("sid_tt")
 

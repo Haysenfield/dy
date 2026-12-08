@@ -1,6 +1,8 @@
 package dev.twonest.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,13 +57,15 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoginScreen(onClose: () -> Unit, onLoggedIn: () -> Unit) {
+fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, onLoggedIn: () -> Unit) {
     val scope = rememberCoroutineScope()
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var probe by remember { mutableStateOf<String?>(null) }
+    var probing by remember { mutableStateOf(false) }
 
     fun submit() {
         if (busy) return
@@ -185,6 +189,24 @@ fun LoginScreen(onClose: () -> Unit, onLoggedIn: () -> Unit) {
                 )
             }
 
+            if (api != null) {
+                val client = api
+                Spacer(Modifier.height(14.dp))
+                TextButton(
+                    enabled = !probing,
+                    onClick = {
+                        probing = true
+                        scope.launch {
+                            probe = runCatching { client.loginProbe() }
+                                .getOrElse { "自检失败：" + (it.message ?: it::class.java.simpleName) }
+                            probing = false
+                        }
+                    },
+                ) {
+                    Text(if (probing) "正在自检登录通道…" else "登录通道自检")
+                }
+            }
+
             Spacer(Modifier.weight(1f))
             Text(
                 "非官方客户端，与抖音及其公司无关联。",
@@ -195,6 +217,25 @@ fun LoginScreen(onClose: () -> Unit, onLoggedIn: () -> Unit) {
             )
         }
     }
+    if (probe != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { probe = null },
+            title = { Text("登录通道自检") },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(probe!!, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { probe = null }) { Text("关闭") }
+            },
+        )
+    }
+
 }
 
 @Composable

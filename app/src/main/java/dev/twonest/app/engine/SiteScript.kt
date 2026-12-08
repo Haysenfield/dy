@@ -242,6 +242,47 @@ object SiteScript {
       });
     })();"""
 
+    /**
+     * 登录通道自检：在站点页面里点「登录」，把登录框的结构摸清楚。
+     * 目的不是登录，而是看清它用的是什么（同源弹层 / iframe / 跳转），
+     * 以及输入框的 name 与提交按钮长什么样。
+     */
+    const val LOGIN_PROBE = """(async function(){
+      function visible(e){
+        try { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; }
+      }
+      var clicked = '';
+      var all = document.querySelectorAll('div,span,button,a');
+      for (var i = 0; i < all.length; i++) {
+        var t = (all[i].innerText || '').trim();
+        if (t === '登录' || t === '登录/注册' || t === '立即登录') {
+          if (visible(all[i])) {
+            try { all[i].click(); clicked = t; break; } catch (e) {}
+          }
+        }
+      }
+      await new Promise(function(r){ setTimeout(r, 2200); });
+      var inputs = [];
+      var ins = document.querySelectorAll('input');
+      for (var j = 0; j < ins.length && j < 12; j++) {
+        inputs.push({type: ins[j].type, name: ins[j].name, ph: ins[j].placeholder || '',
+          cls: String(ins[j].className || '').slice(0, 40)});
+      }
+      var iframes = [];
+      var fs = document.querySelectorAll('iframe');
+      for (var k = 0; k < fs.length && k < 6; k++) { if (fs[k].src) iframes.push(fs[k].src.slice(0, 120)); }
+      var boxes = [];
+      var cands = document.querySelectorAll('[role="dialog"],[class*="login"],[class*="Login"]');
+      for (var m = 0; m < cands.length && m < 6; m++) {
+        if (!visible(cands[m])) continue;
+        boxes.push({cls: String(cands[m].className || '').slice(0, 60),
+          text: (cands[m].innerText || '').replace(/\s+/g, ' ').slice(0, 100)});
+      }
+      return JSON.stringify({ok: true, clicked: clicked, url: location.href,
+        inputs: inputs, iframes: iframes, boxes: boxes,
+        body: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 140)});
+    })();"""
+
     /** 拿某条随机视频页，从可见 DOM 里抠一个 video id 回来（探针的入口） */
     const val PICK_ID = """(async function(){
       function pick(){
@@ -307,6 +348,8 @@ object SiteScript {
         )
 
     fun pickIdScript(): String = wrap(PICK_ID)
+
+    fun loginProbeScript(): String = wrap(LOGIN_PROBE)
 
     fun publishScript(id: String, text: String): String =
         wrap(PUBLISH.replace("/*ID*/", jsString(id)).replace("/*TEXT*/", jsString(text)))

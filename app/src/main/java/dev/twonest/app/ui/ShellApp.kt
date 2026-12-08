@@ -512,6 +512,7 @@ fun ShellApp() {
 
         if (showLogin) {
             LoginScreen(
+                api = api,
                 onClose = { showLogin = false },
                 onLoggedIn = {
                     showLogin = false
