@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -111,12 +112,17 @@ fun VideoScreen(
     val cfg = LocalConfiguration.current
     val density = LocalDensity.current
     val screenPx = with(density) { cfg.screenHeightDp.dp.toPx() }
-    val halfPx = screenPx * 0.52f
+    val halfPx = screenPx * 0.60f
     val fullPx = screenPx * 0.92f
     val sheetAnchor = remember { Animatable(0f) }
     var sheetDrag by remember { mutableStateOf(0f) }
     var sheetExpanded by remember { mutableStateOf(false) }
-    val sheetHeight = (sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx)
+    // 只在布局/绘制阶段读：动画时不会每帧重组整页（之前发烫的原因之一）
+    val panelHeight = remember {
+        androidx.compose.runtime.derivedStateOf {
+            (sheetAnchor.value + sheetDrag).coerceIn(0f, fullPx)
+        }
+    }
 
     fun openComments(item: Api.Aweme) {
         commentFor = item
@@ -128,7 +134,7 @@ fun VideoScreen(
 
     fun settleTo(target: Float, expandedFlag: Boolean) {
         scope.launch {
-            sheetAnchor.snapTo(sheetHeight)
+            sheetAnchor.snapTo(panelHeight.value)
             sheetDrag = 0f
             sheetExpanded = expandedFlag
             sheetAnchor.animateTo(target, spring(0.82f, 380f))
@@ -235,12 +241,18 @@ fun VideoScreen(
 
         // 视频区占「面板以上的剩余空间」：面板长高，视频区就变矮（画面按比例裁切），
         // 和抖音一致——不是整块平移，也不会在中间露黑边
+        // 视频区：高度在布局阶段算，动画时只失效布局（不整页重组）
         Box(
             Modifier
-                .fillMaxSize(),
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val h = (constraints.maxHeight - panelHeight.value).toInt().coerceAtLeast(0)
+                    val placeable = measurable.measure(
+                        Constraints.fixed(constraints.maxWidth, h),
+                    )
+                    layout(constraints.maxWidth, h) { placeable.place(0, 0) }
+                },
         ) {
-            Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().weight(1f)) {
 
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
         val portrait = current == null || current.height <= 0 || current.height >= current.width
@@ -278,6 +290,7 @@ fun VideoScreen(
                 Text(error!!, color = Color.White)
                 onClose?.let { TextButton(onClick = it) { Text("返回") } }
             }
+        }
         }
 
         if (items.isNotEmpty()) {
@@ -328,11 +341,6 @@ fun VideoScreen(
             }
         }
 
-            }
-            // 面板占位：高度跟着面板动画走，视频区自然让出这块
-            Spacer(Modifier.height(with(density) { sheetHeight.toDp() }))
-            }
-        }
 
         // 顶栏：独立打开时留一个返回；作为标签页时不占位置（不跟着上移）
         if (onClose != null) {
@@ -399,7 +407,7 @@ fun VideoScreen(
             api = api,
             aweme = aweme,
             loggedIn = api.isLoggedIn(),
-            heightPx = sheetHeight,
+            heightPx = { panelHeight.value },
             expanded = sheetExpanded,
             onLogin = { closeComments(); onLogin?.invoke() },
             onDismiss = { closeComments() },
@@ -408,7 +416,7 @@ fun VideoScreen(
             },
             onRequestExpand = { settleTo(fullPx, true) },
             onDragEnd = {
-                val h = sheetHeight
+                val h = panelHeight.value
                 when {
                     h < halfPx * 0.55f -> closeComments()
                     h > (halfPx + fullPx) / 2f -> settleTo(fullPx, true)
@@ -533,7 +541,7 @@ private fun CommentPanel(
     api: Api,
     aweme: Api.Aweme,
     loggedIn: Boolean,
-    heightPx: Float,
+    heightPx: () -> Float,
     expanded: Boolean,
     onLogin: () -> Unit,
     onDismiss: () -> Unit,
@@ -618,7 +626,13 @@ private fun CommentPanel(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(with(density) { heightPx.toDp() })
+                .layout { measurable, constraints ->
+                    val h = heightPx().toInt().coerceAtLeast(0)
+                    val placeable = measurable.measure(
+                        Constraints.fixed(constraints.maxWidth, h),
+                    )
+                    layout(constraints.maxWidth, h) { placeable.place(0, 0) }
+                }
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .navigationBarsPadding()

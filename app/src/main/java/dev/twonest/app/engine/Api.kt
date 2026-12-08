@@ -161,7 +161,15 @@ class Api(private val web: HiddenWeb) {
         insertIds: List<String> = emptyList(),
         timeoutMs: Long = 15_000,
     ): CommentPage {
-        // 评论区靠 UIFID：页面刚提交时这个 Cookie 可能还没写下来，空结果要等一等再试
+        // 评论靠 UIFID。页面落在下载页时这个 Cookie 根本不会写：
+        // 先重新进一次站点（jingxuan 会 boot webmssdk），等 Cookie 再打接口
+        if (cursor == 0L && !web.hasCookie("UIFID")) {
+            runCatching {
+                web.load(HOME)
+                web.awaitDocument("douyin.com", 8_000)
+            }
+            repeat(8) { if (web.hasCookie("UIFID")) return@repeat; kotlinx.coroutines.delay(350) }
+        }
         repeat(3) { attempt ->
             val page = requestComments(id, cursor, count, insertIds, timeoutMs)
             if (page.items.isNotEmpty() || attempt == 2) return page
@@ -246,7 +254,7 @@ class Api(private val web: HiddenWeb) {
     )
 
     companion object {
-        const val HOME = "https://www.douyin.com/discover"
+        const val HOME = "https://www.douyin.com/jingxuan"
         const val FEED_URL =
             "https://www.douyin.com/aweme/v1/web/tab/feed/?device_platform=webapp&aid=6383" +
                 "&channel=channel_pc_web&count=20&refresh_index=1&aweme_pc_rec_raw_data="

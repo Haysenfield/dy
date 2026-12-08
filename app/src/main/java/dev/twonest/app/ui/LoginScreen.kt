@@ -1,8 +1,6 @@
 package dev.twonest.app.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,13 +13,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -33,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,44 +46,77 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.twonest.app.engine.Passport
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 登录页：纯原生，没有任何 WebView。
+ * 登录页：纯原生，没有任何 WebView。三种通道：
+ * 账号密码 / 短信验证码 / 扫码（界面里生成官方二维码）。
  *
- * 版式照参考图：顶部一个返回箭头，大标题，下面是一张描边的卡片，
- * 卡片里两行输入（用户名 / 密码，带图标与显示密码），底下是胶囊「登录」。
- * 参考图里的 Cookie / Web 两个分页按需求去掉，只保留账号密码。
+ * 版式照参考图：返回箭头 + 大标题 + 描边卡片 + 胶囊按钮；三种方式用 Connected button group 切换。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, onLoggedIn: () -> Unit) {
+fun LoginScreen(
+    api: dev.twonest.app.engine.Api? = null,
+    onClose: () -> Unit,
+    onLoggedIn: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf(0) } // 0 密码 1 短信 2 扫码
+
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
+
+    var mobile by remember { mutableStateOf("") }
+    var smsCode by remember { mutableStateOf("") }
+    var counting by remember { mutableStateOf(0) }
+
+    var qrUrl by remember { mutableStateOf("") }
+    var qrToken by remember { mutableStateOf("") }
+
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var probe by remember { mutableStateOf<String?>(null) }
     var probing by remember { mutableStateOf(false) }
 
-    fun submit() {
+    fun run(block: suspend () -> Passport.Result) {
         if (busy) return
-        if (user.isBlank() || pass.isBlank()) {
-            error = "用户名和密码都要填"
-            return
-        }
         busy = true
         error = null
         scope.launch {
-            val r = Passport.login(user.trim(), pass)
+            val r = block()
             busy = false
             if (r.ok) onLoggedIn() else error = r.message
+        }
+    }
+
+    // 验证码倒计时
+    LaunchedEffect(counting) {
+        if (counting > 0) {
+            delay(1000)
+            counting -= 1
+        }
+    }
+
+    // 扫码轮询：生成了二维码就一直等
+    LaunchedEffect(qrToken) {
+        if (qrToken.isBlank()) return@LaunchedEffect
+        repeat(60) {
+            delay(2000)
+            val r = Passport.checkQr(qrToken)
+            if (r.ok) {
+                onLoggedIn()
+                return@LaunchedEffect
+            }
+            if (!r.message.contains("等待")) error = r.message
         }
     }
 
@@ -98,16 +135,39 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "TikTok",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(10.dp))
+            Text("TikTok", style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.height(26.dp))
+
+            ButtonGroup(overflowIndicator = {}, modifier = Modifier.fillMaxWidth()) {
+                toggleableItem(
+                    checked = mode == 0,
+                    label = "账号密码",
+                    onCheckedChange = { if (it) mode = 0 },
+                    weight = 1f,
+                )
+                toggleableItem(
+                    checked = mode == 1,
+                    label = "短信",
+                    onCheckedChange = { if (it) mode = 1 },
+                    weight = 1f,
+                )
+                toggleableItem(
+                    checked = mode == 2,
+                    label = "扫码",
+                    onCheckedChange = { if (it) mode = 2 },
+                    weight = 1f,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
 
             Surface(
                 shape = RoundedCornerShape(28.dp),
@@ -116,50 +176,131 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(20.dp)) {
-                    FieldRow(
-                        icon = AppIcons.Profile,
-                        value = user,
-                        onValueChange = { user = it },
-                        placeholder = "用户名",
-                        imeAction = ImeAction.Next,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
+                    when (mode) {
+                        0 -> {
+                            FieldRow(
+                                icon = AppIcons.Profile,
+                                value = user,
+                                onValueChange = { user = it },
+                                placeholder = "用户名",
+                                imeAction = ImeAction.Next,
+                            )
+                            Divider()
+                            FieldRow(
+                                icon = AppIcons.Key,
+                                value = pass,
+                                onValueChange = { pass = it },
+                                placeholder = "密码",
+                                imeAction = ImeAction.Done,
+                                visualTransformation = if (visible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailing = {
+                                    IconButton(onClick = { visible = !visible }) {
+                                        Icon(
+                                            if (visible) AppIcons.EyeOff else AppIcons.Eye,
+                                            contentDescription = if (visible) "隐藏密码" else "显示密码",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                },
+                                onDone = {
+                                    if (user.isNotBlank() && pass.isNotBlank()) {
+                                        run { Passport.login(user.trim(), pass) }
+                                    }
+                                },
+                            )
+                            Divider()
+                        }
 
-                    FieldRow(
-                        icon = AppIcons.Key,
-                        value = pass,
-                        onValueChange = { pass = it },
-                        placeholder = "密码",
-                        imeAction = ImeAction.Done,
-                        visualTransformation = if (visible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailing = {
-                            IconButton(onClick = { visible = !visible }) {
-                                Icon(
-                                    if (visible) AppIcons.EyeOff else AppIcons.Eye,
-                                    contentDescription = if (visible) "隐藏密码" else "显示密码",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
+                        1 -> {
+                            FieldRow(
+                                icon = AppIcons.Profile,
+                                value = mobile,
+                                onValueChange = { mobile = it.filter { ch -> ch.isDigit() }.take(11) },
+                                placeholder = "手机号",
+                                imeAction = ImeAction.Next,
+                                numeric = true,
+                            )
+                            Divider()
+                            FieldRow(
+                                icon = AppIcons.Key,
+                                value = smsCode,
+                                onValueChange = { smsCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                                placeholder = "验证码",
+                                imeAction = ImeAction.Done,
+                                numeric = true,
+                                trailing = {
+                                    TextButton(
+                                        enabled = counting == 0 && mobile.length == 11 && !busy,
+                                        onClick = {
+                                            scope.launch {
+                                                val r = Passport.sendSms(mobile)
+                                                if (r.ok) counting = 60 else error = r.message
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (counting > 0) "${counting}s" else "获取验证码")
+                                    }
+                                },
+                                onDone = {
+                                    if (mobile.length == 11 && smsCode.isNotBlank()) {
+                                        run { Passport.loginWithSms(mobile, smsCode) }
+                                    }
+                                },
+                            )
+                            Divider()
+                        }
+
+                        else -> {
+                            if (qrUrl.isBlank()) {
+                                Text(
+                                    "生成二维码后用抖音 App 扫码确认，登录态会写回本机。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 10.dp),
                                 )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    CoverImage(
+                                        url = qrUrl,
+                                        modifier = Modifier.size(190.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        referer = "https://www.douyin.com/",
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            when (mode) {
+                                0 -> run { Passport.login(user.trim(), pass) }
+                                1 -> run { Passport.loginWithSms(mobile, smsCode) }
+                                else -> if (qrUrl.isBlank()) {
+                                    busy = true
+                                    error = null
+                                    scope.launch {
+                                        val qr = Passport.createQr()
+                                        busy = false
+                                        if (qr.ok) {
+                                            qrUrl = qr.imageUrl
+                                            qrToken = qr.token
+                                        } else {
+                                            error = qr.message
+                                        }
+                                    }
+                                }
                             }
                         },
-                        onDone = { submit() },
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = { submit() },
                         enabled = !busy,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
@@ -174,14 +315,20 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
                                 modifier = Modifier.size(22.dp),
                             )
                         } else {
-                            Text("登录")
+                            Text(
+                                when (mode) {
+                                    0 -> "登录"
+                                    1 -> "登录"
+                                    else -> if (qrUrl.isBlank()) "生成二维码" else "重新生成"
+                                },
+                            )
                         }
                     }
                 }
             }
 
             if (error != null) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     error!!,
                     style = MaterialTheme.typography.bodySmall,
@@ -192,7 +339,6 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
 
             if (api != null) {
                 val client = api
-                Spacer(Modifier.height(14.dp))
                 TextButton(
                     enabled = !probing,
                     onClick = {
@@ -208,7 +354,7 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(40.dp))
             Text(
                 "非官方客户端，与抖音及其公司无关联。",
                 style = MaterialTheme.typography.labelSmall,
@@ -218,6 +364,7 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
             )
         }
     }
+
     if (probe != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { probe = null },
@@ -236,7 +383,13 @@ fun LoginScreen(api: dev.twonest.app.engine.Api? = null, onClose: () -> Unit, on
             },
         )
     }
+}
 
+@Composable
+private fun Divider() {
+    Spacer(Modifier.height(6.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Spacer(Modifier.height(6.dp))
 }
 
 @Composable
@@ -246,6 +399,7 @@ private fun FieldRow(
     onValueChange: (String) -> Unit,
     placeholder: String,
     imeAction: ImeAction,
+    numeric: Boolean = false,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
     onDone: () -> Unit = {},
@@ -253,7 +407,6 @@ private fun FieldRow(
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start,
     ) {
         Icon(
             icon,
@@ -279,7 +432,10 @@ private fun FieldRow(
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 visualTransformation = visualTransformation,
-                keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                keyboardOptions = KeyboardOptions(
+                    imeAction = imeAction,
+                    keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+                ),
                 keyboardActions = KeyboardActions(onDone = { onDone() }),
                 modifier = Modifier.fillMaxWidth(),
             )
