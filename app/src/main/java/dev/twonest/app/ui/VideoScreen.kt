@@ -76,6 +76,7 @@ fun VideoScreen(
     api: Api,
     initial: List<Api.Aweme> = emptyList(),
     onClose: (() -> Unit)? = null,
+    onLogin: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -84,6 +85,7 @@ fun VideoScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(initial.isEmpty()) }
     var commentFor by remember { mutableStateOf<Api.Aweme?>(null) }
+    var loginPrompt by remember { mutableStateOf(false) }
 
     val liked = remember { mutableStateListOf<String>() }
 
@@ -202,10 +204,12 @@ fun VideoScreen(
                     onLike = {
                         scope.launch {
                             val on = !liked.contains(item.id)
-                            if (api.like(item.id, on)) {
-                                if (on) liked.add(item.id) else liked.remove(item.id)
-                            } else {
-                                Toast.makeText(context, "需要登录后才能点赞", Toast.LENGTH_SHORT).show()
+                            when (val r = api.like(item.id, on)) {
+                                is Api.WriteResult.Ok ->
+                                    if (on) liked.add(item.id) else liked.remove(item.id)
+                                is Api.WriteResult.NeedLogin -> loginPrompt = true
+                                is Api.WriteResult.Failed ->
+                                    Toast.makeText(context, "点赞失败：${r.msg.ifBlank { "code=${r.code}" }}", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
@@ -243,6 +247,23 @@ fun VideoScreen(
                 }
             }
         }
+    }
+
+    if (loginPrompt) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { loginPrompt = false },
+            title = { Text("需要登录") },
+            text = { Text("点赞要站点自己的登录态。登录一次后，点赞、收藏都由原生界面直接发请求。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    loginPrompt = false
+                    onLogin?.invoke()
+                }) { Text("去登录") }
+            },
+            dismissButton = {
+                TextButton(onClick = { loginPrompt = false }) { Text("再说") }
+            },
+        )
     }
 
     commentFor?.let { aweme ->

@@ -126,15 +126,27 @@ class Api(private val web: HiddenWeb) {
             )
         }
 
+    /** 写操作的结果：够界面区分「没登录」和「真失败」，不用猜 */
+    sealed interface WriteResult {
+        data object Ok : WriteResult
+        data object NeedLogin : WriteResult
+        data class Failed(val code: Int, val msg: String) : WriteResult
+    }
+
     /**
-     * 点赞 / 取消。返回服务端认不认；未登录时 status_code=8，这里直接 false，
-     * 由界面提示「需要登录」，不假装成功。
+     * 点赞 / 取消。服务端 `status_code=8` 就是未登录——单独分出来，
+     * 界面据此引导登录，而不是弹一句「失败」。
      */
-    suspend fun like(id: String, on: Boolean = true, timeoutMs: Long = 12_000): Boolean =
+    suspend fun like(id: String, on: Boolean = true, timeoutMs: Long = 12_000): WriteResult =
         withTimeout(timeoutMs) {
             val raw = web.evalAsync(SiteScript.likeScript(id, null, on))
-            val o = ProbeAnalyzer.json(raw) ?: return@withTimeout false
-            o.optJSONObject("req")?.optJSONObject("env")?.optInt("code", -1) == 0
+            val o = ProbeAnalyzer.json(raw) ?: return@withTimeout WriteResult.Failed(-1, "脚本没返回")
+            val env = o.optJSONObject("req")?.optJSONObject("env")
+            when (val code = env?.optInt("code", -1) ?: -1) {
+                0 -> WriteResult.Ok
+                8 -> WriteResult.NeedLogin
+                else -> WriteResult.Failed(code, ProbeAnalyzer.txt(env, "msg"))
+            }
         }
 
     private fun parseAweme(o: JSONObject): Aweme = Aweme(

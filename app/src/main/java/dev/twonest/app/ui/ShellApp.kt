@@ -320,7 +320,7 @@ fun ShellApp() {
 
                 if (isFeedTab && !feedMode) {
                     // M3：原生视频流。旧的网页网格保留在 feedMode 里，随时能切回去对照
-                    VideoScreen(api = api)
+                    VideoScreen(api = api, onLogin = { showAccount = true })
                 } else if (isFeedTab) {
                     if (feedMode) {
                         VideoOverlay(
@@ -475,7 +475,14 @@ fun ShellApp() {
         }
 
         if (showVideo) {
-            VideoScreen(api = api, onClose = { showVideo = false })
+            VideoScreen(
+                api = api,
+                onClose = { showVideo = false },
+                onLogin = {
+                    showVideo = false
+                    showAccount = true
+                },
+            )
         }
     }
 }
