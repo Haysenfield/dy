@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.animateColorAsState
 import android.widget.Toast
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -413,12 +416,12 @@ fun ShellApp() {
             navController = nav,
             startDestination = "none",
             enterTransition = {
-                slideInHorizontally(initialOffsetX = { it }) + fadeIn()
+                slideInHorizontally(animationSpec = tween(300)) { it } + fadeIn(tween(300))
             },
-            exitTransition = { fadeOut() + scaleOut(targetScale = 0.94f) },
-            popEnterTransition = { fadeIn() + scaleIn(initialScale = 0.94f) },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
             popExitTransition = {
-                slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+                slideOutHorizontally(animationSpec = tween(280)) { it } + fadeOut(tween(280))
             },
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -465,7 +468,6 @@ fun ShellApp() {
 
             composable("login") {
                 LoginScreen(
-                    api = api,
                     onClose = { nav.popBackStack() },
                     onLoggedIn = {
                         mode = Prefs.MODE_USER

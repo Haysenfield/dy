@@ -9,6 +9,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -220,6 +222,10 @@ fun VideoScreen(
         loadingMore = false
     }
 
+    var posMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var durMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var boosted by remember { mutableStateOf(false) }
+
     val pager = rememberPagerState { items.size.coerceAtLeast(1) }
 
     // 快到底就续一页（服务端每次回一小批，去重后追加）
@@ -227,6 +233,18 @@ fun VideoScreen(
         if (items.isNotEmpty() && pager.currentPage >= items.size - 2) loadMore()
     }
     val current = items.getOrNull(pager.currentPage)
+
+    LaunchedEffect(current?.id) {
+        while (true) {
+            runCatching {
+                posMs = player.currentPosition.coerceAtLeast(0L)
+                val d = player.duration
+                durMs = if (d > 0) d else 0L
+            }
+            kotlinx.coroutines.delay(300)
+        }
+    }
+
 
     LaunchedEffect(items.size, pager.currentPage) {
         val target = current ?: return@LaunchedEffect
@@ -240,19 +258,11 @@ fun VideoScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
 
-        // 视频区占「面板以上的剩余空间」：面板长高，视频区就变矮（画面按比例裁切），
-        // 和抖音一致——不是整块平移，也不会在中间露黑边
-        // 视频区：高度在布局阶段算，动画时只失效布局（不整页重组）
+        // 视频层整体上移（只失效绘制层，不改 SurfaceView 尺寸）：覆盖层留在原地
         Box(
             Modifier
-                .fillMaxWidth()
-                .layout { measurable, constraints ->
-                    val h = (constraints.maxHeight - panelHeight.value).toInt().coerceAtLeast(0)
-                    val placeable = measurable.measure(
-                        Constraints.fixed(constraints.maxWidth, h),
-                    )
-                    layout(constraints.maxWidth, h) { placeable.place(0, 0) }
-                },
+                .fillMaxSize()
+                .graphicsLayer { translationY = -panelHeight.value * 0.30f },
         ) {
 
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
@@ -309,6 +319,10 @@ fun VideoScreen(
                     item = item,
                     liked = liked.contains(item.id),
                     onTogglePlay = { if (player.isPlaying) player.pause() else player.play() },
+                    onSpeed = { fast ->
+                        boosted = fast
+                        player.setPlaybackSpeed(if (fast) 2f else 1f)
+                    },
                     onLike = {
                         scope.launch {
                             val on = !liked.contains(item.id)
@@ -342,6 +356,18 @@ fun VideoScreen(
             }
         }
 
+
+        // 进度条放在覆盖层之上，才收得到拖动；跟着面板高度让位
+        VideoSeekBar(
+            position = posMs,
+            duration = durMs,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, bottom = 10.dp)
+                .graphicsLayer { translationY = -panelHeight.value },
+            onSeek = { f -> player.seekTo((f * durMs).toLong()) },
+        )
 
         // 顶栏：独立打开时留一个返回；作为标签页时不占位置（不跟着上移）
         if (onClose != null) {
@@ -434,6 +460,7 @@ private fun PageOverlay(
     item: Api.Aweme,
     liked: Boolean,
     onTogglePlay: () -> Unit,
+    onSpeed: (Boolean) -> Unit,
     onLike: () -> Unit,
     onComment: () -> Unit,
     onCollect: () -> Unit,
@@ -442,7 +469,17 @@ private fun PageOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTogglePlay() }) },
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    // 长按 2 倍速；松手恢复（和抖音一致）
+                    onPress = {
+                        tryAwaitRelease()
+                        onSpeed(false)
+                    },
+                    onLongPress = { onSpeed(true) },
+                    onTap = { onTogglePlay() },
+                )
+            },
     ) {
         // 底部压暗，白字才读得出来
         Box(
@@ -813,6 +850,69 @@ private fun SmileyIcon(tint: Color, modifier: Modifier = Modifier) {
             topLeft = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.34f),
             size = androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.34f),
             style = stroke,
+        )
+    }
+}
+
+/** 底部进度条：细线 + 圆点，可拖可点 */
+@Composable
+private fun VideoSeekBar(
+    position: Long,
+    duration: Long,
+    modifier: Modifier = Modifier,
+    onSeek: (Float) -> Unit,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val shown = if (dragging) dragFraction else progress
+
+    androidx.compose.foundation.Canvas(
+        modifier
+            .height(26.dp)
+            .pointerInput(duration) {
+                detectTapGestures { off ->
+                    if (size.width > 0) onSeek((off.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { off ->
+                        dragging = true
+                        dragFraction = (off.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onSeek(dragFraction)
+                    },
+                    onDragCancel = { dragging = false },
+                )
+            },
+    ) {
+        val cy = size.height / 2f
+        val stroke = 3.dp.toPx()
+        drawLine(
+            color = Color.White.copy(alpha = 0.30f),
+            start = androidx.compose.ui.geometry.Offset(0f, cy),
+            end = androidx.compose.ui.geometry.Offset(size.width, cy),
+            strokeWidth = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        drawLine(
+            color = Color.White,
+            start = androidx.compose.ui.geometry.Offset(0f, cy),
+            end = androidx.compose.ui.geometry.Offset(size.width * shown, cy),
+            strokeWidth = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 6.dp.toPx(),
+            center = androidx.compose.ui.geometry.Offset(size.width * shown, cy),
         )
     }
 }
