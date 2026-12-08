@@ -369,7 +369,7 @@ fun VideoScreen(
                 duration = durMs,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, bottom = 10.dp),
+                    .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
                 onSeek = { f -> player.seekTo((f * durMs).toLong()) },
             )
         }
