@@ -197,3 +197,19 @@ M3 直接拿 `Aweme.playUrl` 喂 ExoPlayer，拿 `CommentPage` 渲染评论面�
   成功把服务端返回的评论插到列表头，`status_code=8` 走登录引导
 - 切页动画：`VerticalPager` 用 `PagerSnapDistance.atMost(1)`（一次只翻一条），
   拖动时整块画面 `scale 1→0.95`、`alpha 1→0.78`，换页不再是硬切
+
+## M3.3 评论区手感（`v0.13.0-m3`）
+
+按真机反馈重做，全部是交互层：
+
+| 反馈 | 做法 |
+|---|---|
+| 打开时有突兀的「从底部弹出」 | 面板高度改成 `Animatable` 从 0 → 52%，视频层用 `derivedStateOf` 跟随上移 30%（只失效绘制层，不整页重组），两者同一个 spring |
+| 打开时还露着底栏 | `commentSheetOpen` 上报给 ShellApp，底栏用 `AnimatedVisibility` 下移淡出；关掉面板再滑回来 |
+| 「上滑看全屏 / 下滑回半屏」提示 | 删掉 |
+| 「关闭」按钮 | 换成 X（`AppIcons.Close`），40dp 点击区、22dp 图标；横条 20dp、标题行上下各 2dp，不重叠也不疏远 |
+| 视频不动 | 播放器 + 覆盖层整体 `translationY = -sheetHeight * 0.30`，顶栏返回键留在原地 |
+| 关闭方式 | 点上方视频区域 / 侧滑返回（`PredictiveBackHandler`，API 34+ 有跟手动画，低版本等同返回）/ X |
+| 输入框 | 灰色胶囊 `Surface(CircleShape)`：左「发条友善的评论」、右笑脸（Canvas 画的，不依赖 emoji 字体），无边框，发送走输入法的「发送」键 |
+
+输入框获得焦点时面板自动升到全屏，避免被键盘挡住。
