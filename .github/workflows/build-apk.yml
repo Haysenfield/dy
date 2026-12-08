@@ -35,7 +35,19 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      # 构建挂了也把 Kotlin 报错写进 job summary，省得每次靠人抄日志
+      - name: Compile errors
+        if: failure()
+        run: |
+          {
+            echo '### Kotlin 编译错误'
+            echo '```'
+            grep -E '^e: ' build.log | head -60 || tail -n 80 build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
