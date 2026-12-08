@@ -259,3 +259,22 @@ GitHub 从某次起对匿名访问隐藏 Actions 日志，只能靠用户贴 `e:
 ### 构建事故记录（第二次）
 `Modifier.layout` 的 import 在回滚重建文件时丢失，导致 `maxWidth/measure` 一连串连带错误。
 CI 现在会在失败时把 `e:` 行写进 job summary。
+
+## 体积与登录收尾（`v0.20.0-m2`）
+
+- **出包改成 release**：CI 跑 `assembleRelease`，`isMinifyEnabled + isShrinkResources`，R8 后 APK **2.6 MB**（之前 debug 17 MB）。
+  ProGuard 保住 WebView 的 `@JavascriptInterface` 与 `HiddenWeb$Bridge`，其余交给各库的 consumer rules。
+- **登录页**：
+  - Web 通道改指向 `https://sso.douyin.com/login/`（官方登录页，不是下载落地页）
+  - 账号/短信输入行重写：占位符与输入文字共用一个 `TextStyle`，靠 `decorationBox` 重叠，解决字号不一致与错位
+  - 前三个通道按钮统一提示「网络错误」，等接口可用再放开
+  - 彩蛋二维码（444×444 PNG，res/drawable-nodpi/rick_qr.png）
+- **返回动画**：NavHost 的 enter/popExit 收敛成「1/4 宽度滑动 + 淡入淡出」，底层目的地不参与动画（`ExitTransition.None` / `EnterTransition.None`）
+- 删掉不再使用的 `SecondaryPage.kt`
+
+### 视频播放（已知问题，暂缓）
+`VideoScreen` 现在仍然不能稳定播放。原因排查方向：`PlayerView` 所在的层被 `graphicsLayer` 位移后，
+SurfaceView 在某些设备上会失去画面输出。下一步计划（M6）：
+1. 不再用 SurfaceView 做覆盖层动画，改用 TextureView（`PlayerView.setSurfaceType`）或 `media3-ui-compose`
+2. 播放器独立成 `PlayerHost`，视频页只做布局，避免每帧改动视图树
+3. 直链过期（约 2h）时用 `Api.detail(id)` 回源刷新，失败则跳过该条
