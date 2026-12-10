@@ -44,6 +44,7 @@ fun SettingsScreen(
     desktopUa: Boolean,
     onDesktopUa: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
+    onResetMode: () -> Unit,
     onClearSite: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenVideo: () -> Unit,
@@ -119,7 +120,8 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
-            SettingRow("登录 / 账号", "查看登录态或重新登录") { onOpenAccount() }
+            SettingRow("登录 / 账号", "打开登录页（短信 / 密码 / 扫码 / Web）") { onOpenAccount() }
+            SettingRow("重新选择登录或游客", "回到首次启动的选择页") { onResetMode() }
             SettingRow("清除 Cookie", "退出登录并清掉站点数据") { onClearSite() }
 
             Spacer(Modifier.height(10.dp))

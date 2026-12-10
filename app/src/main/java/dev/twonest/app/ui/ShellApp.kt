@@ -446,7 +446,12 @@ fun ShellApp() {
                         desktopUa = value
                         prefs.setDesktopUa(app.id, value)
                     },
-                    onOpenAccount = { nav.navigate("account") },
+                    onOpenAccount = { nav.navigate("login") },
+                    onResetMode = {
+                        mode = Prefs.MODE_UNSET
+                        prefs.mode = Prefs.MODE_UNSET
+                        nav.popBackStack()
+                    },
                     onClearSite = { tabs.clearAllSiteData(tab.id, app.name) },
                     onOpenProbe = { nav.navigate("probe") },
                     onOpenVideo = { nav.navigate("video") },
