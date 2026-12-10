@@ -164,12 +164,23 @@ object SiteScript {
       $COMMON
       var r = await get(/*FEED*/);
       var list = r.body && (r.body.aweme_list || r.body.data || r.body.recommend_list || r.body.aweme_list_v2);
+      if (Array.isArray(list)) {
+        list = list.filter(function(d){
+          if (!d) return false;
+          if (d.is_ads === true || d.is_ad === true || d.is_ad === 1) return false;
+          if (d.ad_candidates && d.ad_candidates.length) return false;
+          if (d.commerce_info && d.commerce_info.ad_id) return false;
+          if (d.ad_aweme_source) return false;
+          return true;
+        });
+      }
       var items = Array.isArray(list) ? list.slice(0, /*LIMIT*/).map(function(d){
         var v = d.video || {};
         var st = d.statistics || {};
         var br = v.bit_rate && v.bit_rate.length ? v.bit_rate[0] : null;
         return {
           id: str(d.aweme_id),
+          top: d.is_top === true || d.is_top === 1,
           desc: str(d.desc).slice(0, 120),
           author: str(d.author && d.author.nickname),
           sec: str(d.author && d.author.sec_uid),

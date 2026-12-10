@@ -189,9 +189,19 @@ fun VideoScreen(
             )
             if (cookie.isNotBlank()) put("Cookie", cookie)
         }
-        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        // 坏镜像要尽快失败，否则首帧要等一个超时
+        val http = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(headers)
+            .setConnectTimeoutMs(6000)
+            .setReadTimeoutMs(8000)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            // 首帧更快：缓冲门槛调低（默认要 2.5s 才起播）
+            .setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(1500, 8000, 500, 1000)
+                    .build(),
+            )
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE

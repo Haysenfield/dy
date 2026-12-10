@@ -402,6 +402,7 @@ fun ShellApp() {
                     NativeProfileScreen(
                         onOpenSettings = { nav.navigate("settings") },
                         profileApi = profileApi,
+                        api = api,
                     )
                 }
             }

@@ -36,6 +36,8 @@ class Api(private val web: HiddenWeb) {
         val comment: Long,
         val collect: Long,
         val share: Long,
+        /** 是否置顶作品 */
+        val top: Boolean = false,
     ) {
         val isPlayable: Boolean get() = playUrl.isNotBlank()
     }
@@ -263,6 +265,7 @@ class Api(private val web: HiddenWeb) {
         comment = o.optLong("comment"),
         collect = o.optLong("collect"),
         share = o.optLong("share"),
+        top = o.optBoolean("top"),
         )
     }
 

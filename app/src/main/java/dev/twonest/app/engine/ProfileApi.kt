@@ -23,7 +23,7 @@ class ProfileApi(private val web: HiddenWeb) {
         val followers: Long = 0,
     )
 
-    data class Post(val id: String, val cover: String)
+    data class Post(val id: String, val cover: String, val top: Boolean = false)
 
     @Volatile
     private var cache: Profile? = null
@@ -55,10 +55,24 @@ class ProfileApi(private val web: HiddenWeb) {
     }
 
     /** 作品列表：/aweme/v1/web/aweme/post/，失败返回空 */
-    suspend fun posts(secUid: String, count: Int = 18, timeoutMs: Long = 20_000): List<Post> {
+    /** kind: post=作品 collect=收藏 favorite=喜欢 */
+    suspend fun posts(
+        secUid: String,
+        kind: String = "post",
+        count: Int = 18,
+        timeoutMs: Long = 20_000,
+    ): List<Post> {
         val sid = secUid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
         if (sid.isBlank()) return emptyList()
-        val script = POSTS_JS.replace("__SEC__", sid).replace("__COUNT__", count.toString())
+        val path = when (kind) {
+            "collect" -> "/aweme/v1/web/aweme/collect/"
+            "favorite" -> "/aweme/v1/web/aweme/favorite/"
+            else -> "/aweme/v1/web/aweme/post/"
+        }
+        val script = POSTS_JS
+            .replace("__PATH__", path)
+            .replace("__SEC__", sid)
+            .replace("__COUNT__", count.toString())
         val raw = runCatching {
             withTimeout(timeoutMs) { web.evalAsync(script) }
         }.getOrNull().orEmpty()
@@ -68,7 +82,9 @@ class ProfileApi(private val web: HiddenWeb) {
             for (i in 0 until arr.length()) {
                 val it = arr.optJSONObject(i) ?: continue
                 val id = ProbeAnalyzer.txt(it, "id")
-                if (id.isNotBlank()) add(Post(id, ProbeAnalyzer.txt(it, "cover")))
+                if (id.isNotBlank()) {
+                    add(Post(id, ProbeAnalyzer.txt(it, "cover"), it.optBoolean("top")))
+                }
             }
         }
     }
@@ -155,7 +171,7 @@ class ProfileApi(private val web: HiddenWeb) {
 
     private val POSTS_JS = """(async function(){
       try {
-        var u = '/aweme/v1/web/aweme/post/?sec_user_id=__SEC__&max_cursor=0&count=__COUNT__&aid=6383&device_platform=webapp';
+        var u = '__PATH__?sec_user_id=__SEC__&max_cursor=0&count=__COUNT__&aid=6383&device_platform=webapp';
         var r = await fetch(u, {credentials:'include'});
         var t = await r.text();
         if (!t || t.charAt(0) !== '{') return JSON.stringify({ok:false});
@@ -165,6 +181,7 @@ class ProfileApi(private val web: HiddenWeb) {
         for (var i = 0; i < list.length; i++) {
           var a = list[i], v = a.video || {};
           out.push({id: String(a.aweme_id || ''),
+            top: a.is_top === true || a.is_top === 1,
             cover: (v.cover && v.cover.url_list && v.cover.url_list[0]) || ''});
         }
         return JSON.stringify({ok:true, items:out});
