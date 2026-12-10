@@ -676,7 +676,7 @@ private fun CommentPanel(
     val repliesMap = remember(aweme.id) {
         androidx.compose.runtime.mutableStateMapOf<String, List<Api.Comment>>()
     }
-    val expanded = remember(aweme.id) {
+    val openReplies = remember(aweme.id) {
         androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     }
     var cursor by remember(aweme.id) { mutableStateOf(0L) }
@@ -827,18 +827,18 @@ private fun CommentPanel(
 
                             // 展开回复：按需拉一次，之后本地缓存
                             if (c.replies > 0) {
-                                val open = expanded[c.id] == true
+                                val open = openReplies[c.id] == true
                                 TextButton(
                                     onClick = {
                                         if (open) {
-                                            expanded[c.id] = false
+                                            openReplies[c.id] = false
                                         } else {
                                             scope.launch {
                                                 val page = runCatching {
                                                     api.replies(aweme.id, c.id)
                                                 }.getOrNull()
                                                 repliesMap[c.id] = page?.items.orEmpty()
-                                                expanded[c.id] = true
+                                                openReplies[c.id] = true
                                             }
                                         }
                                     },
