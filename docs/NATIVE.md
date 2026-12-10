@@ -278,3 +278,14 @@ SurfaceView 在某些设备上会失去画面输出。下一步计划（M6）：
 1. 不再用 SurfaceView 做覆盖层动画，改用 TextureView（`PlayerView.setSurfaceType`）或 `media3-ui-compose`
 2. 播放器独立成 `PlayerHost`，视频页只做布局，避免每帧改动视图树
 3. 直链过期（约 2h）时用 `Api.detail(id)` 回源刷新，失败则跳过该条
+
+## 登录定位记录（2026-12-10）
+
+- **移动 UA → 下载落地页**（`/home`，只有「下载APP」）；**桌面 UA → 真实站点**（`/jingxuan`，右上角有「登录」）。
+  这是登录一直进不去的真正原因，不是 URL 写错。登录 WebView 已改为 `UserAgents.DESKTOP` + 自动点登录。
+- `sso.douyin.com/login/` 在浏览器里会自动跳到 `www.douyin.com`，单独用它不可靠。
+- 扫码登录协议（来自开源仓库 `yijianguanzhu/douyin-qrcode-login`）：
+  - `GET https://sso.douyin.com/get_qrcode/?need_logo=true` → `{data:{qrcode, qrcode_index_url, token}}`
+  - `GET https://sso.douyin.com/check_qrconnect/?token=…` → `status`：1 未扫 / 2 已扫待确认 / 3 确认 / 4 取消 / 5 过期
+  - 成功后 GET `redirect_url`（带 ticket）拿到最终 Cookie
+  - 这两个接口直接 curl 会返回 JSVM 风控页，必须在同源页面里跑（WebView 已经过了挑战）
