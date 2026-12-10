@@ -119,12 +119,17 @@ fun LoginScreen(
                 javaScriptCanOpenWindowsAutomatically = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 mediaPlaybackRequiresUserGesture = true
-                userAgentString = UserAgents.MOBILE
+                userAgentString = UserAgents.DESKTOP
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    // 桌面站点把登录收在右上角，替用户点一下入口；找不到就算了
+                    view.evaluateJavascript(CLICK_LOGIN_JS, null)
+                }
+            }
             webChromeClient = object : WebChromeClient() {}
-            loadUrl("https://sso.douyin.com/login/")
+            loadUrl("https://www.douyin.com/jingxuan")
         }
     }
 
@@ -209,7 +214,7 @@ fun LoginScreen(
                     ) {
                         Column {
                             Text(
-                                "抖音官方登录页：扫码或验证码都在这一页完成，登录成功后自动返回。",
+                                "这里打开的是抖音真实站点（桌面版）。点右上角「登录」，扫码或验证码都在官方页面里完成，成功后自动返回。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -444,3 +449,26 @@ private fun FieldRow(
         }
     }
 }
+
+/** 桌面站点上找「登录」按钮并点击：SPA 渲染慢，最多重试 16 次（8 秒） */
+private const val CLICK_LOGIN_JS = """
+(function(){
+  if (window.__twonestLoginTried) return;
+  window.__twonestLoginTried = true;
+  var n = 0;
+  var timer = setInterval(function(){
+    n++;
+    try {
+      var els = document.querySelectorAll('div,span,a,button');
+      for (var i = 0; i < els.length; i++) {
+        var t = (els[i].innerText || '').trim();
+        if (t === '登录' || t === '登录/注册') {
+          var r = els[i].getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) { els[i].click(); clearInterval(timer); return; }
+        }
+      }
+    } catch (e) {}
+    if (n > 16) clearInterval(timer);
+  }, 500);
+})();
+"""
