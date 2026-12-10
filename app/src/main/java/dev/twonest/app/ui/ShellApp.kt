@@ -118,6 +118,7 @@ fun ShellApp() {
     var adFilter by rememberSaveable { mutableStateOf(prefs.adFilter) }
     var desktopUa by rememberSaveable { mutableStateOf(prefs.desktopUa(app.id, true)) }
     var sheetOpen by remember { mutableStateOf(false) }
+    var startVideoId by remember { mutableStateOf<String?>(null) }
     var mode by rememberSaveable { mutableStateOf(prefs.mode) }
     val nav = androidx.navigation.compose.rememberNavController()
     val isGuest = mode == Prefs.MODE_GUEST
