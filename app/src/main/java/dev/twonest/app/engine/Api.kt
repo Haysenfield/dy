@@ -237,7 +237,9 @@ class Api(private val web: HiddenWeb) {
             }
         }
 
-    private fun parseAweme(o: JSONObject): Aweme = Aweme(
+    private fun parseAweme(o: JSONObject): Aweme {
+        val play = ProbeAnalyzer.txt(o, "play")
+        return Aweme(
         id = ProbeAnalyzer.txt(o, "id"),
         desc = ProbeAnalyzer.txt(o, "desc"),
         author = ProbeAnalyzer.txt(o, "author"),
@@ -247,21 +249,22 @@ class Api(private val web: HiddenWeb) {
         durationMs = o.optLong("duration"),
         width = o.optInt("w"),
         height = o.optInt("h"),
-        playUrl = ProbeAnalyzer.txt(o, "play"),
+        playUrl = play,
         playUrls = buildList {
             val arr = o.optJSONArray("plays")
             if (arr != null) for (i in 0 until arr.length()) {
                 val u = arr.optString(i)
                 if (u.startsWith("http")) add(u)
             }
-            if (isEmpty() && playUrl.isNotBlank()) add(playUrl)
+            if (isEmpty() && play.isNotBlank()) add(play)
         },
         qualities = o.optInt("qualities"),
         like = o.optLong("like"),
         comment = o.optLong("comment"),
         collect = o.optLong("collect"),
         share = o.optLong("share"),
-    )
+        )
+    }
 
     companion object {
         const val HOME = "https://www.douyin.com/jingxuan"
