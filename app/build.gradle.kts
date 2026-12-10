@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 9
-        versionName = "0.30.1-m2"
+        versionName = "0.30.2-m2"
     }
 
     // 固定签名：CI 每次构建都用同一把密钥，升级安装不会因签名不一致被拒。

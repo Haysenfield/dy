@@ -3,6 +3,7 @@ package dev.twonest.app.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
 import androidx.activity.compose.PredictiveBackHandler
@@ -828,29 +829,26 @@ private fun CommentPanel(
                             // 展开回复：按需拉一次，之后本地缓存
                             if (c.replies > 0) {
                                 val open = openReplies[c.id] == true
-                                TextButton(
-                                    onClick = {
-                                        if (open) {
-                                            openReplies[c.id] = false
-                                        } else {
-                                            scope.launch {
-                                                val page = runCatching {
-                                                    api.replies(aweme.id, c.id)
-                                                }.getOrNull()
-                                                repliesMap[c.id] = page?.items.orEmpty()
-                                                openReplies[c.id] = true
+                                Text(
+                                    if (open) "收起回复" else "展开 ${c.replies} 条回复",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(vertical = 4.dp)
+                                        .clickable {
+                                            if (open) {
+                                                openReplies[c.id] = false
+                                            } else {
+                                                scope.launch {
+                                                    val page = runCatching {
+                                                        api.replies(aweme.id, c.id)
+                                                    }.getOrNull()
+                                                    repliesMap[c.id] = page?.items.orEmpty()
+                                                    openReplies[c.id] = true
+                                                }
                                             }
-                                        }
-                                    },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                                    modifier = Modifier.height(30.dp),
-                                ) {
-                                    Text(
-                                        if (open) "收起回复" else "展开 ${c.replies} 条回复",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                                        },
+                                )
                                 if (open) {
                                     repliesMap[c.id].orEmpty().forEach { r ->
                                         Row(
