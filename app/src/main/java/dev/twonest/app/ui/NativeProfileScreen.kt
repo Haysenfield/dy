@@ -56,6 +56,7 @@ fun NativeProfileScreen(
     onOpenSettings: () -> Unit,
     profileApi: dev.twonest.app.engine.ProfileApi? = null,
     api: dev.twonest.app.engine.Api? = null,
+    onOpenPrivate: (() -> Unit)? = null,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var profile by remember { mutableStateOf<dev.twonest.app.engine.ProfileApi.Profile?>(null) }
@@ -64,8 +65,18 @@ fun NativeProfileScreen(
     }
     val tabs = listOf("作品", "推荐", "收藏", "喜欢")
 
+    var privateCount by remember { mutableIntStateOf(-1) }
+
     LaunchedEffect(Unit) {
         profile = runCatching { profileApi?.load() }.getOrNull()
+    }
+
+    LaunchedEffect(profile?.secUid) {
+        val sec = profile?.secUid.orEmpty()
+        if (sec.isNotBlank()) {
+            privateCount = runCatching { profileApi?.privatePosts(sec)?.size }
+                .getOrNull() ?: 0
+        }
     }
 
     LaunchedEffect(tab, profile?.secUid) {
@@ -76,7 +87,13 @@ fun NativeProfileScreen(
             sec.isBlank() -> emptyList()
             tab == 2 -> runCatching { profileApi?.posts(sec, "collect") }.getOrNull().orEmpty()
             tab == 3 -> runCatching { profileApi?.posts(sec, "favorite") }.getOrNull().orEmpty()
-            else -> runCatching { profileApi?.posts(sec, "post") }.getOrNull().orEmpty()
+            else -> {
+                // 私密作品只在二级页出现：主页按 id 过滤掉
+                val list = runCatching { profileApi?.posts(sec, "post") }.getOrNull().orEmpty()
+                val priv = runCatching { profileApi?.privatePosts(sec) }.getOrNull()
+                    .orEmpty().map { it.id }.toSet()
+                list.filter { it.id !in priv }
+            }
         }
     }
 
@@ -219,32 +236,57 @@ fun NativeProfileScreen(
                     }
                 }
 
-                // 私密作品：只在「作品」页出现
+                // 私密作品：只在「作品」页出现，外框照抖音
                 if (tab == 0) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .clickable { },
-                        verticalAlignment = Alignment.CenterVertically,
+                            .clickable { onOpenPrivate?.invoke() },
                     ) {
-                        Icon(
-                            AppIcons.Profile,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "私密作品",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            "›",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ) {
+                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        AppIcons.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "私密作品",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (privateCount >= 0) {
+                                Text(
+                                    privateCount.toString(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

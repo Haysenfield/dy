@@ -60,6 +60,7 @@ class ProfileApi(private val web: HiddenWeb) {
         secUid: String,
         kind: String = "post",
         count: Int = 18,
+        extraQuery: String = "",
         timeoutMs: Long = 20_000,
     ): List<Post> {
         val sid = secUid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
@@ -73,6 +74,7 @@ class ProfileApi(private val web: HiddenWeb) {
             .replace("__PATH__", path)
             .replace("__SEC__", sid)
             .replace("__COUNT__", count.toString())
+            .replace("__EXTRA__", extraQuery)
         val raw = runCatching {
             withTimeout(timeoutMs) { web.evalAsync(script) }
         }.getOrNull().orEmpty()
@@ -87,6 +89,16 @@ class ProfileApi(private val web: HiddenWeb) {
                 }
             }
         }
+    }
+
+    /** 私密作品：站点没公开文档，按常见参数依次试；都为空就返回空列表 */
+    suspend fun privatePosts(secUid: String, timeoutMs: Long = 20_000): List<Post> {
+        val variants = listOf("&private=1", "&is_private=1", "&filter_private=1", "&private_scope=1")
+        for (q in variants) {
+            val list = runCatching { posts(secUid, "post", 20, q, timeoutMs) }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) return list
+        }
+        return emptyList()
     }
 
     // ------------------------------------------------------------------ 内部
@@ -171,7 +183,7 @@ class ProfileApi(private val web: HiddenWeb) {
 
     private val POSTS_JS = """(async function(){
       try {
-        var u = '__PATH__?sec_user_id=__SEC__&max_cursor=0&count=__COUNT__&aid=6383&device_platform=webapp';
+        var u = '__PATH__?sec_user_id=__SEC__&max_cursor=0&count=__COUNT__&aid=6383&device_platform=webapp__EXTRA__';
         var r = await fetch(u, {credentials:'include'});
         var t = await r.text();
         if (!t || t.charAt(0) !== '{') return JSON.stringify({ok:false});

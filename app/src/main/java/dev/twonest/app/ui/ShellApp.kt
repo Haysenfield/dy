@@ -403,6 +403,7 @@ fun ShellApp() {
                         onOpenSettings = { nav.navigate("settings") },
                         profileApi = profileApi,
                         api = api,
+                        onOpenPrivate = { nav.navigate("private") },
                     )
                 }
             }
@@ -490,6 +491,13 @@ fun ShellApp() {
                         prefs.mode = Prefs.MODE_USER
                         nav.popBackStack()
                     },
+                )
+            }
+
+            composable("private") {
+                PrivateWorksScreen(
+                    profileApi = profileApi,
+                    onClose = { nav.popBackStack() },
                 )
             }
 
