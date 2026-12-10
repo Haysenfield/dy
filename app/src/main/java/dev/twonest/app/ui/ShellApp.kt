@@ -109,6 +109,7 @@ fun ShellApp() {
     // 全原生：唯一的隐藏 WebView 挂在 decorView 上，四个原生页面共用这一份登录态
     val hiddenWeb = remember { HiddenWeb(context) }
     val api = remember { Api(hiddenWeb) }
+    val profileApi = remember { dev.twonest.app.engine.ProfileApi(hiddenWeb) }
     val chooser = remember { FileChooserBridge() }
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
@@ -289,6 +290,8 @@ fun ShellApp() {
             )
         } else {
         Scaffold(
+            // 沉浸式：内容一直画到状态栏底下，不再留一条黑/白边
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             containerColor = if (isFeedTab) Color(0xFF0B0B0F) else MaterialTheme.colorScheme.background,
             bottomBar = {
                 Column {
@@ -377,7 +380,10 @@ fun ShellApp() {
                         onLogin = if (isGuest) ({ { nav.navigate("login") } }) else null,
                     )
                 } else if (tab.id == "dy_me") {
-                    NativeProfileScreen(onOpenSettings = { nav.navigate("settings") })
+                    NativeProfileScreen(
+                        onOpenSettings = { nav.navigate("settings") },
+                        profileApi = profileApi,
+                    )
                 }
             }
         }

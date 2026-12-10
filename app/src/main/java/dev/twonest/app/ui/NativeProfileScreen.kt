@@ -22,6 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +44,16 @@ import androidx.compose.ui.unit.dp
  * 所以数字先留 0、昵称留占位；右上角只保留设置入口（原来的三条杠按需求换成齿轮）。
  */
 @Composable
-fun NativeProfileScreen(onOpenSettings: () -> Unit) {
+fun NativeProfileScreen(
+    onOpenSettings: () -> Unit,
+    profileApi: dev.twonest.app.engine.ProfileApi? = null,
+) {
     var tab by remember { mutableIntStateOf(0) }
+    var profile by remember { mutableStateOf<dev.twonest.app.engine.ProfileApi.Profile?>(null) }
+
+    LaunchedEffect(Unit) {
+        profile = runCatching { profileApi?.load() }.getOrNull()
+    }
     val tabs = listOf("作品", "推荐", "收藏", "喜欢")
 
     Column(Modifier.fillMaxSize()) {
@@ -88,12 +99,12 @@ fun NativeProfileScreen(onOpenSettings: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.padding(bottom = 6.dp)) {
                     Text(
-                        "抖音用户",
+                        profile?.nickname?.ifBlank { "抖音用户" } ?: "抖音用户",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "抖音号：未获取",
+                        "抖音号：" + (profile?.uid?.ifBlank { "未获取" } ?: "未获取"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -107,10 +118,10 @@ fun NativeProfileScreen(onOpenSettings: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Stat("获赞", "0")
-            Stat("互关", "0")
-            Stat("关注", "0")
-            Stat("粉丝", "0")
+            Stat("获赞", formatStat(profile?.likes ?: 0))
+            Stat("互关", formatStat(profile?.friends ?: 0))
+            Stat("关注", formatStat(profile?.following ?: 0))
+            Stat("粉丝", formatStat(profile?.followers ?: 0))
             Spacer(Modifier.weight(1f))
             FilledTonalButton(onClick = {}, enabled = false) { Text("编辑主页") }
         }
@@ -179,4 +190,10 @@ private fun Stat(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+private fun formatStat(n: Long): String = when {
+    n >= 100_000_000 -> String.format("%.1f亿", n / 100_000_000.0)
+    n >= 10_000 -> String.format("%.1fw", n / 10_000.0)
+    else -> n.toString()
 }

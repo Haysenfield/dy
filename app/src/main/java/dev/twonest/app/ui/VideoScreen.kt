@@ -270,6 +270,8 @@ fun VideoScreen(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
+                    // SurfaceView 被位移/缩放时会丢画面，TextureView 不会
+                    setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
