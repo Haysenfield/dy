@@ -179,6 +179,23 @@ object SiteScript {
           w: v.width || 0, h: v.height || 0,
           qualities: v.bit_rate ? v.bit_rate.length : 0,
           play: first(v.play_addr && v.play_addr.url_list) || (br ? first(br.play_addr && br.play_addr.url_list) : ''),
+          plays: (function(){
+            var out = [];
+            function take(u){ if (typeof u === 'string' && u.indexOf('http') === 0 && out.indexOf(u) < 0) out.push(u); }
+            if (v.play_addr && v.play_addr.url_list) v.play_addr.url_list.forEach(take);
+            if (br && br.play_addr && br.play_addr.url_list) br.play_addr.url_list.forEach(take);
+            var h264 = null;
+            if (v.bit_rate && v.bit_rate.length) {
+              for (var i = 0; i < v.bit_rate.length; i++) {
+                var b = v.bit_rate[i];
+                if (b.play_addr && b.play_addr.url_list) {
+                  if (!h264 && String(b.gear_name || '').indexOf('h264') >= 0) { h264 = b; break; }
+                }
+              }
+            }
+            if (h264) h264.play_addr.url_list.forEach(take);
+            return out.slice(0, 6);
+          })(),
           like: st.digg_count, comment: st.comment_count, collect: st.collect_count, share: st.share_count
         };
       }) : [];

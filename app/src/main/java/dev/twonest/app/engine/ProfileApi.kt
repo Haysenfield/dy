@@ -4,10 +4,10 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 /**
- * 登录后的「我」：昵称、抖音号、获赞 / 互关 / 关注 / 粉丝。
+ * 登录后的「我」：昵称、抖音号、头像、获赞 / 互关 / 关注 / 粉丝，以及作品封面。
  *
- * 走站点自己的 profile 接口；拿不到就退回页面文本解析（账号页 DOM 里也有这些数字）。
- * 只读，不涉及写操作。
+ * 先走站点自己的 profile 接口；拿不到就换到账号页读 DOM。
+ * 结果会在内存里缓存一份，切标签回来不会闪成「未登录」。
  */
 class ProfileApi(private val web: HiddenWeb) {
 
@@ -15,26 +15,80 @@ class ProfileApi(private val web: HiddenWeb) {
         val nickname: String = "",
         val uid: String = "",
         val signature: String = "",
+        val avatar: String = "",
+        val secUid: String = "",
         val likes: Long = 0,
         val friends: Long = 0,
         val following: Long = 0,
         val followers: Long = 0,
     )
 
-    suspend fun load(timeoutMs: Long = 20_000): Profile? {
-        if (web.docUrl.isBlank()) return null
+    data class Post(val id: String, val cover: String)
+
+    @Volatile
+    private var cache: Profile? = null
+
+    fun invalidate() {
+        cache = null
+    }
+
+    suspend fun load(force: Boolean = false, timeoutMs: Long = 20_000): Profile? {
+        if (!force) cache?.let { return it }
+
+        if (web.docUrl.isBlank()) {
+            runCatching {
+                web.load(HOME)
+                web.awaitDocument("douyin.com", 10_000)
+            }
+        }
+
+        var profile = fetchOnce(timeoutMs)
+        if (profile == null) {
+            runCatching {
+                web.load(SELF)
+                web.awaitDocument("douyin.com", 10_000)
+            }
+            profile = fetchOnce(timeoutMs)
+        }
+        if (profile != null) cache = profile
+        return profile
+    }
+
+    /** 作品列表：/aweme/v1/web/aweme/post/，失败返回空 */
+    suspend fun posts(secUid: String, count: Int = 18, timeoutMs: Long = 20_000): List<Post> {
+        val sid = secUid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        if (sid.isBlank()) return emptyList()
+        val script = POSTS_JS.replace("__SEC__", sid).replace("__COUNT__", count.toString())
+        val raw = runCatching {
+            withTimeout(timeoutMs) { web.evalAsync(script) }
+        }.getOrNull().orEmpty()
+        val o = ProbeAnalyzer.json(raw) ?: return emptyList()
+        val arr = o.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val it = arr.optJSONObject(i) ?: continue
+                val id = ProbeAnalyzer.txt(it, "id")
+                if (id.isNotBlank()) add(Post(id, ProbeAnalyzer.txt(it, "cover")))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 内部
+
+    private suspend fun fetchOnce(timeoutMs: Long): Profile? {
         val raw = runCatching {
             withTimeout(timeoutMs) { web.evalAsync(JS) }
         }.getOrNull().orEmpty()
         val o = ProbeAnalyzer.json(raw) ?: return null
         if (!o.optBoolean("ok")) return null
 
-        val api = o.optJSONObject("api")
-        if (api != null) {
+        o.optJSONObject("api")?.let { api ->
             val p = Profile(
                 nickname = ProbeAnalyzer.txt(api, "nickname"),
                 uid = ProbeAnalyzer.txt(api, "uid"),
                 signature = ProbeAnalyzer.txt(api, "signature"),
+                avatar = ProbeAnalyzer.txt(api, "avatar"),
+                secUid = ProbeAnalyzer.txt(api, "sec"),
                 likes = api.optLong("likes"),
                 friends = api.optLong("friends"),
                 following = api.optLong("following"),
@@ -42,6 +96,7 @@ class ProfileApi(private val web: HiddenWeb) {
             )
             if (p.nickname.isNotBlank()) return p
         }
+
         val dom = o.optJSONObject("dom") ?: return null
         return Profile(
             nickname = ProbeAnalyzer.txt(dom, "nickname"),
@@ -53,9 +108,8 @@ class ProfileApi(private val web: HiddenWeb) {
         ).takeIf { it.nickname.isNotBlank() }
     }
 
-    /** 页面里的自检脚本：先打 profile 接口，失败再读 DOM */
     private val JS = """(async function(){
-      function num(v){ if(!v) return 0; var s=String(v).replace(/[^\d.万w亿]/g,'');
+      function num(v){ if(!v) return 0; var s=String(v).replace(/[^\d.]/g,'');
         var m=parseFloat(s); if(!isFinite(m)) return 0;
         if(/万|w/i.test(v)) return Math.round(m*10000);
         if(/亿/i.test(v)) return Math.round(m*100000000);
@@ -68,14 +122,17 @@ class ProfileApi(private val web: HiddenWeb) {
           var j = JSON.parse(t);
           var u = j.user || (j.data && j.data.user);
           if (u) {
+            var st = u.statistics || {};
             out.api = {
               nickname: u.nickname || '',
               uid: u.unique_id || u.short_id || '',
               signature: u.signature || '',
-              likes: u.total_favorited || (u.statistics && u.statistics.total_favorited) || 0,
-              friends: (u.statistics && u.statistics.friend_count) || u.friend_count || 0,
-              following: (u.statistics && u.statistics.following_count) || u.following_count || 0,
-              followers: (u.statistics && u.statistics.follower_count) || u.follower_count || 0
+              avatar: (u.avatar_thumb && u.avatar_thumb.url_list && u.avatar_thumb.url_list[0]) || '',
+              sec: u.sec_uid || '',
+              likes: u.total_favorited || st.total_favorited || 0,
+              friends: st.friend_count || u.friend_count || 0,
+              following: st.following_count || u.following_count || 0,
+              followers: st.follower_count || u.follower_count || 0
             };
           }
         }
@@ -83,17 +140,39 @@ class ProfileApi(private val web: HiddenWeb) {
       try {
         if (!out.api || !out.api.nickname) {
           var txt = (document.body.innerText || '').replace(/\s+/g,' ');
-          var title = document.querySelector('h1');
-          var name = title ? (title.innerText || '').trim() : '';
+          var h = document.querySelector('h1');
           function pick(label){
             var m = txt.match(new RegExp(label + '\\s*([0-9.]+[万w亿]?)'));
             return m ? num(m[1]) : 0;
           }
           var uidm = txt.match(/抖音号[:：]\s*([A-Za-z0-9_.-]+)/);
-          out.dom = {nickname: name, uid: uidm ? uidm[1] : '',
+          out.dom = {nickname: h ? (h.innerText || '').trim() : '', uid: uidm ? uidm[1] : '',
             likes: pick('获赞'), friends: pick('互关'), following: pick('关注'), followers: pick('粉丝')};
         }
       } catch (e) {}
       return JSON.stringify(out);
     })();"""
+
+    private val POSTS_JS = """(async function(){
+      try {
+        var u = '/aweme/v1/web/aweme/post/?sec_user_id=__SEC__&max_cursor=0&count=__COUNT__&aid=6383&device_platform=webapp';
+        var r = await fetch(u, {credentials:'include'});
+        var t = await r.text();
+        if (!t || t.charAt(0) !== '{') return JSON.stringify({ok:false});
+        var j = JSON.parse(t);
+        var list = j.aweme_list || [];
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+          var a = list[i], v = a.video || {};
+          out.push({id: String(a.aweme_id || ''),
+            cover: (v.cover && v.cover.url_list && v.cover.url_list[0]) || ''});
+        }
+        return JSON.stringify({ok:true, items:out});
+      } catch (e) { return JSON.stringify({ok:false}); }
+    })();"""
+
+    private companion object {
+        const val HOME = "https://www.douyin.com/jingxuan"
+        const val SELF = "https://www.douyin.com/user/self"
+    }
 }

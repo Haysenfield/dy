@@ -289,6 +289,25 @@ fun ShellApp() {
                 onLogin = { nav.navigate("login") },
             )
         } else {
+        NavHost(
+            navController = nav,
+            startDestination = "home",
+            // 官方样式：新页从右滑入；返回时上一页缩到 0.92 并淡入，当前页向右滑出
+            enterTransition = {
+                slideInHorizontally(tween(300)) { it } + fadeIn(tween(300))
+            },
+            exitTransition = {
+                fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.92f)
+            },
+            popEnterTransition = {
+                fadeIn(tween(240)) + scaleIn(tween(240), initialScale = 0.92f)
+            },
+            popExitTransition = {
+                slideOutHorizontally(tween(280)) { it } + fadeOut(tween(280))
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+        composable("home") {
         Scaffold(
             // 沉浸式：内容一直画到状态栏底下，不再留一条黑/白边
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -417,21 +436,6 @@ fun ShellApp() {
         }
         }
 
-        // ---------- 二级页面：交给 Navigation，预测性返回由官方实现
-        NavHost(
-            navController = nav,
-            startDestination = "none",
-            enterTransition = {
-                slideInHorizontally(animationSpec = tween(280)) { it / 4 } + fadeIn(tween(280))
-            },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = {
-                slideOutHorizontally(animationSpec = tween(240)) { it / 4 } + fadeOut(tween(240))
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            composable("none") {}
 
             composable("settings") {
                 SettingsScreen(
@@ -495,6 +499,7 @@ fun ShellApp() {
                     onLogin = { nav.navigate("login") },
                 )
             }
+        }
         }
     }
 }

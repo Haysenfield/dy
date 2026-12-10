@@ -1,5 +1,8 @@
 package dev.twonest.app.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,9 +55,15 @@ fun NativeProfileScreen(
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var profile by remember { mutableStateOf<dev.twonest.app.engine.ProfileApi.Profile?>(null) }
+    var posts by remember { mutableStateOf<List<dev.twonest.app.engine.ProfileApi.Post>>(emptyList()) }
 
     LaunchedEffect(Unit) {
+        // load() 内部有缓存：切回来立刻有值，不会先闪成未登录
         profile = runCatching { profileApi?.load() }.getOrNull()
+        val sec = profile?.secUid.orEmpty()
+        if (sec.isNotBlank()) {
+            posts = runCatching { profileApi?.posts(sec) }.getOrNull().orEmpty()
+        }
     }
     val tabs = listOf("作品", "推荐", "收藏", "喜欢")
 
@@ -86,14 +97,23 @@ fun NativeProfileScreen(
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            AppIcons.Profile,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(46.dp),
-                        )
+                if (!profile?.avatar.isNullOrBlank()) {
+                    CoverImage(
+                        url = profile!!.avatar,
+                        modifier = Modifier.size(84.dp),
+                        shape = CircleShape,
+                        fallback = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                } else {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                AppIcons.Profile,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(46.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -145,20 +165,48 @@ fun NativeProfileScreen(
                         },
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
+                    // 下划线：宽度与颜色都做过渡，切换时是滑过去而不是闪现
+                    val barWidth by animateDpAsState(
+                        targetValue = if (tab == i) 28.dp else 6.dp,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                        label = "tabBar",
+                    )
+                    val barColor by animateColorAsState(
+                        targetValue = if (tab == i) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Transparent
+                        },
+                        label = "tabColor",
+                    )
                     Box(
                         Modifier
-                            .width(28.dp)
+                            .width(barWidth)
                             .height(3.dp)
-                            .background(
-                                if (tab == i) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                CircleShape,
-                            ),
+                            .background(barColor, CircleShape),
                     )
                 }
             }
         }
 
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        if (tab == 0 && posts.isNotEmpty()) {
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                items(posts.size) { i ->
+                    val post = posts[i]
+                    CoverImage(
+                        url = post.cover,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.75f)
+                            .padding(1.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+                    )
+                }
+            }
+        } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.padding(top = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

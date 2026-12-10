@@ -29,6 +29,8 @@ class Api(private val web: HiddenWeb) {
         val height: Int,
         /** play_addr 的首个直链（约 2 小时过期） */
         val playUrl: String,
+        /** 同一视频的多个镜像直链，逐个试 */
+        val playUrls: List<String> = emptyList(),
         val qualities: Int,
         val like: Long,
         val comment: Long,
@@ -246,6 +248,14 @@ class Api(private val web: HiddenWeb) {
         width = o.optInt("w"),
         height = o.optInt("h"),
         playUrl = ProbeAnalyzer.txt(o, "play"),
+        playUrls = buildList {
+            val arr = o.optJSONArray("plays")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val u = arr.optString(i)
+                if (u.startsWith("http")) add(u)
+            }
+            if (isEmpty() && playUrl.isNotBlank()) add(playUrl)
+        },
         qualities = o.optInt("qualities"),
         like = o.optLong("like"),
         comment = o.optLong("comment"),

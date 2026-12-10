@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -179,6 +180,8 @@ fun VideoScreen(
             .getCookie("https://www.douyin.com").orEmpty()
         val headers = buildMap {
             put("Referer", "https://www.douyin.com/")
+            put("Origin", "https://www.douyin.com")
+            put("Accept", "*/*")
             put(
                 "User-Agent",
                 "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 " +
@@ -226,6 +229,7 @@ fun VideoScreen(
     var durMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var boosted by remember { mutableStateOf(false) }
 
+    var mirror by remember { mutableStateOf(0) }
     val pager = rememberPagerState { items.size.coerceAtLeast(1) }
 
     // 快到底就续一页（服务端每次回一小批，去重后追加）
@@ -250,11 +254,49 @@ fun VideoScreen(
         val target = current ?: return@LaunchedEffect
         if (target.playUrl.isBlank()) return@LaunchedEffect
         if (player.currentMediaItem?.mediaId != target.id) {
-            player.setMediaItem(MediaItem.Builder().setUri(target.playUrl).setMediaId(target.id).build())
+            mirror = 0
+            val urls = target.playUrls.ifEmpty { listOf(target.playUrl) }
+            player.setMediaItem(MediaItem.Builder().setUri(urls[0]).setMediaId(target.id).build())
             player.prepare()
         }
         player.play()
     }
+
+    var playError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                playError = error.errorCodeName + ": " + (error.message ?: "")
+                // 直链过期或被拒时回源刷新一次
+                val target = items.getOrNull(pager.currentPage) ?: return
+                // 先换镜像：同一视频通常有 2~6 条不同 CDN 的直链
+                val urls = target.playUrls.ifEmpty { listOf(target.playUrl) }
+                if (mirror + 1 < urls.size) {
+                    mirror += 1
+                    player.setMediaItem(
+                        MediaItem.Builder().setUri(urls[mirror]).setMediaId(target.id).build(),
+                    )
+                    player.prepare()
+                    player.play()
+                    return
+                }
+                scope.launch {
+                    val fresh = runCatching { api.detail(target.id) }.getOrNull() ?: return@launch
+                    if (fresh.playUrl.isBlank()) return@launch
+                    player.setMediaItem(
+                        MediaItem.Builder().setUri(fresh.playUrl).setMediaId(fresh.id).build(),
+                    )
+                    player.prepare()
+                    player.play()
+                    playError = null
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
 
@@ -262,7 +304,8 @@ fun VideoScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = -panelHeight.value * 0.30f },
+                // 用布局位移而不是 graphicsLayer：图层会把 TextureView 变成黑块
+                .offset { androidx.compose.ui.unit.IntOffset(0, -(panelHeight.value * 0.30f).toInt()) },
         ) {
 
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
@@ -286,6 +329,15 @@ fun VideoScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        playError?.let { msg ->
+            Text(
+                text = msg.take(120),
+                color = Color(0xFFFFB4AB),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
 
         if (loading) {
             CircularProgressIndicator(
