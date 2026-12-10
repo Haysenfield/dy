@@ -80,8 +80,15 @@ fun NativeProfileScreen(
         }
     }
 
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val collapsed by androidx.compose.runtime.derivedStateOf {
+        grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 160
+    }
+
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
+        state = grid,
         modifier = Modifier.fillMaxSize(),
     ) {
         // ---------- 资料头（跨整行，跟着滚动收起）
@@ -272,6 +279,18 @@ fun NativeProfileScreen(
             }
         }
 
+        if (posts.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    "暂时没有更多了",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                )
+            }
+        }
+
         if (posts.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
@@ -290,6 +309,61 @@ fun NativeProfileScreen(
                 }
             }
         }
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = collapsed,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+        modifier = Modifier.align(Alignment.TopCenter),
+    ) {
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    profile?.nickname?.ifBlank { "抖音用户" } ?: "抖音用户",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(12.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f).height(36.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            AppIcons.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "搜索我的内容",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        AppIcons.Settings,
+                        contentDescription = "设置",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
     }
 }
 
