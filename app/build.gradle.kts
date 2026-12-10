@@ -12,8 +12,8 @@ android {
         applicationId = "dev.twonest.dy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.29.0-m2"
+        versionCode = 9
+        versionName = "0.30.0-m2"
     }
 
     // 固定签名：CI 每次构建都用同一把密钥，升级安装不会因签名不一致被拒。

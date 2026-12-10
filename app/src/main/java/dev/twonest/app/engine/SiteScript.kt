@@ -233,6 +233,24 @@ object SiteScript {
         count: Array.isArray(list) ? list.length : -1, items: items});
     })();"""
 
+    /** 某条评论的回复 */
+    const val REPLIES = """(async function(){
+      $COMMON
+      var q = '/aweme/v1/web/comment/list/reply/?item_id=' + /*ID*/ + '&comment_id=' + /*CID*/ +
+        '&cursor=' + /*CURSOR*/ + '&count=' + /*COUNT*/ + '&aid=6383&device_platform=webapp';
+      var r = await get(q);
+      var list = r.body && r.body.comments;
+      var items = Array.isArray(list) ? list.map(function(c){
+        return {id: str(c.cid), text: str(c.text).slice(0, 300),
+          user: str(c.user && c.user.nickname),
+          avatar: first(c.user && c.user.avatar_thumb && c.user.avatar_thumb.url_list),
+          like: c.digg_count, reply: c.reply_comment_total, time: c.create_time || 0};
+      }) : [];
+      return JSON.stringify({ok:true, req:{http:r.http, env: env(r.body)},
+        cursor: r.body ? r.body.cursor : null, hasMore: r.body ? r.body.has_more : null,
+        count: Array.isArray(list) ? list.length : -1, items: items});
+    })();"""
+
     /**
      * 写操作只探「路由是否可达 + 服务端怎么说」。
      * 默认 action=like、类型=1，对已经点过赞的号等于取消再点，能看出鉴权与签名要求。
@@ -378,6 +396,13 @@ object SiteScript {
     fun pickIdScript(): String = wrap(PICK_ID)
 
     fun loginProbeScript(): String = wrap(LOGIN_PROBE)
+
+    fun repliesScript(id: String, commentId: String, cursor: Long = 0, count: Int = 20): String = wrap(
+        REPLIES.replace("/*ID*/", jsString(id))
+            .replace("/*CID*/", jsString(commentId))
+            .replace("/*CURSOR*/", cursor.toString())
+            .replace("/*COUNT*/", count.toString()),
+    )
 
     fun publishScript(id: String, text: String): String =
         wrap(PUBLISH.replace("/*ID*/", jsString(id)).replace("/*TEXT*/", jsString(text)))

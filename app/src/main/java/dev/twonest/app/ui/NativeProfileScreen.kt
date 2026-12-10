@@ -57,6 +57,7 @@ fun NativeProfileScreen(
     profileApi: dev.twonest.app.engine.ProfileApi? = null,
     api: dev.twonest.app.engine.Api? = null,
     onOpenPrivate: (() -> Unit)? = null,
+    onOpenVideo: ((String) -> Unit)? = null,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var profile by remember { mutableStateOf<dev.twonest.app.engine.ProfileApi.Profile?>(null) }
@@ -82,18 +83,12 @@ fun NativeProfileScreen(
     LaunchedEffect(tab, profile?.secUid) {
         val sec = profile?.secUid.orEmpty()
         posts = when {
-            tab == 1 -> runCatching { api?.feed(18) }.getOrNull().orEmpty()
-                .map { dev.twonest.app.engine.ProfileApi.Post(it.id, it.cover) }
             sec.isBlank() -> emptyList()
-            tab == 2 -> runCatching { profileApi?.posts(sec, "collect") }.getOrNull().orEmpty()
-            tab == 3 -> runCatching { profileApi?.posts(sec, "favorite") }.getOrNull().orEmpty()
-            else -> {
-                // 私密作品只在二级页出现：主页按 id 过滤掉
-                val list = runCatching { profileApi?.posts(sec, "post") }.getOrNull().orEmpty()
-                val priv = runCatching { profileApi?.privatePosts(sec) }.getOrNull()
-                    .orEmpty().map { it.id }.toSet()
-                list.filter { it.id !in priv }
-            }
+            // 推荐 / 收藏 / 喜欢：接口没有公开文档，直接从网页 DOM 拿
+            tab == 1 -> runCatching { profileApi?.domWorks("推荐") }.getOrNull().orEmpty()
+            tab == 2 -> runCatching { profileApi?.domWorks("收藏") }.getOrNull().orEmpty()
+            tab == 3 -> runCatching { profileApi?.domWorks("喜欢") }.getOrNull().orEmpty()
+            else -> runCatching { profileApi?.posts(sec, "post") }.getOrNull().orEmpty()
         }
     }
 
@@ -295,7 +290,9 @@ fun NativeProfileScreen(
         // ---------- 作品网格
         items(posts.size) { i ->
             val post = posts[i]
-            Box {
+            Box(
+                Modifier.clickable { onOpenVideo?.invoke(post.id) },
+            ) {
                 CoverImage(
                     url = post.cover,
                     modifier = Modifier

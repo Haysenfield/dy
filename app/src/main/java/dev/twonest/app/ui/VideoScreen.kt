@@ -99,6 +99,7 @@ private val Accent = Color(0xFFFE2C55)
 fun VideoScreen(
     api: Api,
     initial: List<Api.Aweme> = emptyList(),
+    startId: String? = null,
     onClose: (() -> Unit)? = null,
     onLogin: (() -> Unit)? = null,
     onSheetVisible: ((Boolean) -> Unit)? = null,
@@ -163,6 +164,14 @@ fun VideoScreen(
             loading = false
             return@LaunchedEffect
         }
+        // 从作品/收藏/喜欢点进来：先取这一条，再补推荐流
+        val sid = startId
+        if (sid != null && items.isEmpty()) {
+            runCatching { api.detail(sid) }.getOrNull()
+                ?.takeIf { it.playUrl.isNotBlank() }
+                ?.let { items = listOf(it) }
+        }
+
         if (items.isEmpty()) {
             runCatching { api.feed(20) }
                 .onSuccess { list ->
@@ -314,8 +323,16 @@ fun VideoScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                // 用布局位移而不是 graphicsLayer：图层会把 TextureView 变成黑块
-                .offset { androidx.compose.ui.unit.IntOffset(0, -(panelHeight.value * 0.30f).toInt()) },
+                // 跟手 + 面板让位都用布局位移（不用 graphicsLayer，图层会黑掉 TextureView）
+                .layout { measurable, constraints ->
+                    val h = constraints.maxHeight
+                    val placeable = measurable.measure(
+                        Constraints.fixed(constraints.maxWidth, h),
+                    )
+                    val follow = -(pager.currentPageOffsetFraction * h).toInt()
+                    val lift = -(panelHeight.value * 0.30f).toInt()
+                    layout(constraints.maxWidth, h) { placeable.place(0, follow + lift) }
+                },
         ) {
 
         // 播放面：始终只有一层。竖屏视频铺满，横屏/方形视频整幅显示，不裁掉画面
@@ -419,11 +436,9 @@ fun VideoScreen(
         }
 
 
-        // 进度条放在覆盖层之上，才收得到拖动；跟着面板高度让位
+        // 进度条放在覆盖层之上，才收得到拖动；位置固定，不跟视频/面板移动
         Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { translationY = -panelHeight.value },
+            Modifier.fillMaxSize(),
             contentAlignment = Alignment.BottomCenter,
         ) {
             VideoSeekBar(
@@ -658,6 +673,12 @@ private fun CommentPanel(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val list = remember(aweme.id) { mutableStateListOf<Api.Comment>() }
+    val repliesMap = remember(aweme.id) {
+        androidx.compose.runtime.mutableStateMapOf<String, List<Api.Comment>>()
+    }
+    val expanded = remember(aweme.id) {
+        androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    }
     var cursor by remember(aweme.id) { mutableStateOf(0L) }
     var hasMore by remember(aweme.id) { mutableStateOf(true) }
     var loading by remember(aweme.id) { mutableStateOf(false) }
@@ -803,6 +824,57 @@ private fun CommentPanel(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(c.text, style = MaterialTheme.typography.bodyMedium)
+
+                            // 展开回复：按需拉一次，之后本地缓存
+                            if (c.replies > 0) {
+                                val open = expanded[c.id] == true
+                                TextButton(
+                                    onClick = {
+                                        if (open) {
+                                            expanded[c.id] = false
+                                        } else {
+                                            scope.launch {
+                                                val page = runCatching {
+                                                    api.replies(aweme.id, c.id)
+                                                }.getOrNull()
+                                                repliesMap[c.id] = page?.items.orEmpty()
+                                                expanded[c.id] = true
+                                            }
+                                        }
+                                    },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                    modifier = Modifier.height(30.dp),
+                                ) {
+                                    Text(
+                                        if (open) "收起回复" else "展开 ${c.replies} 条回复",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (open) {
+                                    repliesMap[c.id].orEmpty().forEach { r ->
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        ) {
+                                            CoverImage(r.avatar, Modifier.size(26.dp), CircleShape)
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    r.user.ifBlank { "抖音用户" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Text(
+                                                    r.text,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

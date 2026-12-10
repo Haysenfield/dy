@@ -404,6 +404,10 @@ fun ShellApp() {
                         profileApi = profileApi,
                         api = api,
                         onOpenPrivate = { nav.navigate("private") },
+                        onOpenVideo = { id ->
+                            startVideoId = id
+                            nav.navigate("player")
+                        },
                     )
                 }
             }
@@ -491,6 +495,15 @@ fun ShellApp() {
                         prefs.mode = Prefs.MODE_USER
                         nav.popBackStack()
                     },
+                )
+            }
+
+            composable("player") {
+                VideoScreen(
+                    api = api,
+                    startId = startVideoId,
+                    onClose = { nav.popBackStack() },
+                    onLogin = { nav.navigate("login") },
                 )
             }
 

@@ -182,6 +182,36 @@ class Api(private val web: HiddenWeb) {
         return CommentPage(emptyList(), 0, false)
     }
 
+    /** 某条评论的回复列表 */
+    suspend fun replies(
+        awemeId: String,
+        commentId: String,
+        cursor: Long = 0,
+        count: Int = 20,
+        timeoutMs: Long = 15_000,
+    ): CommentPage = withTimeout(timeoutMs) {
+        val raw = web.evalAsync(SiteScript.repliesScript(awemeId, commentId, cursor, count))
+        val o = ProbeAnalyzer.json(raw) ?: return@withTimeout CommentPage(emptyList(), 0, false)
+        val arr = o.optJSONArray("items") ?: return@withTimeout CommentPage(emptyList(), 0, false)
+        val items = buildList {
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                add(
+                    Comment(
+                        id = ProbeAnalyzer.txt(c, "id"),
+                        text = ProbeAnalyzer.txt(c, "text"),
+                        user = ProbeAnalyzer.txt(c, "user"),
+                        avatar = ProbeAnalyzer.txt(c, "avatar"),
+                        like = c.optLong("like"),
+                        replies = c.optLong("reply"),
+                        time = c.optLong("time"),
+                    ),
+                )
+            }
+        }
+        CommentPage(items, o.optLong("cursor"), o.optBoolean("hasMore"))
+    }
+
     private suspend fun requestComments(
         id: String,
         cursor: Long,

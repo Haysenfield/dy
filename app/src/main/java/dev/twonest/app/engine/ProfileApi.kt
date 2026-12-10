@@ -91,14 +91,45 @@ class ProfileApi(private val web: HiddenWeb) {
         }
     }
 
-    /** 私密作品：站点没公开文档，按常见参数依次试；都为空就返回空列表 */
+    /**
+     * 私密作品。抖音会忽略 `private=1` 这类未知参数、原样返回公开列表，
+     * 所以只有「公开列表里没有的 id」才算私密；否则一律当没有。
+     */
     suspend fun privatePosts(secUid: String, timeoutMs: Long = 20_000): List<Post> {
+        val publicIds = runCatching { posts(secUid, "post", 20, "", timeoutMs) }
+            .getOrNull().orEmpty().map { it.id }.toSet()
+        if (publicIds.isEmpty()) return emptyList()
         val variants = listOf("&private=1", "&is_private=1", "&filter_private=1", "&private_scope=1")
         for (q in variants) {
             val list = runCatching { posts(secUid, "post", 20, q, timeoutMs) }.getOrNull().orEmpty()
-            if (list.isNotEmpty()) return list
+            val onlyPrivate = list.filter { it.id !in publicIds }
+            if (onlyPrivate.isNotEmpty()) return onlyPrivate
         }
         return emptyList()
+    }
+
+    /**
+     * 从网页 DOM 取某个页签的作品（推荐/收藏/喜欢这些接口没有公开文档，
+     * 但页面本身是渲染好的）。切页签 → 等一拍 → 读 /video/ 链接与封面。
+     */
+    suspend fun domWorks(tab: String, timeoutMs: Long = 25_000): List<Post> {
+        runCatching {
+            web.load(SELF)
+            web.awaitDocument("douyin.com", 10_000)
+        }
+        val script = DOM_TAB_JS.replace("__TAB__", tab)
+        val raw = runCatching {
+            withTimeout(timeoutMs) { web.evalAsync(script) }
+        }.getOrNull().orEmpty()
+        val o = ProbeAnalyzer.json(raw) ?: return emptyList()
+        val arr = o.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val it = arr.optJSONObject(i) ?: continue
+                val id = ProbeAnalyzer.txt(it, "id")
+                if (id.isNotBlank()) add(Post(id, ProbeAnalyzer.txt(it, "cover")))
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 内部
@@ -204,4 +235,32 @@ class ProfileApi(private val web: HiddenWeb) {
         const val HOME = "https://www.douyin.com/jingxuan"
         const val SELF = "https://www.douyin.com/user/self"
     }
+
+    private val DOM_TAB_JS = """(async function(){
+      function clickTab(label){
+        var els = document.querySelectorAll('div,span,a,li');
+        for (var i = 0; i < els.length; i++) {
+          var t = (els[i].innerText || '').trim();
+          if (t === label) {
+            var r = els[i].getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) { els[i].click(); return true; }
+          }
+        }
+        return false;
+      }
+      var clicked = clickTab('__TAB__');
+      await new Promise(function(r){ setTimeout(r, 1800); });
+      var out = [], seen = {};
+      var as = document.querySelectorAll('a[href*="/video/"]');
+      for (var i = 0; i < as.length; i++) {
+        var m = /\/video\/(\d+)/.exec(as[i].getAttribute('href') || '');
+        if (!m) continue;
+        var id = m[1];
+        if (seen[id]) continue;
+        seen[id] = 1;
+        var img = as[i].querySelector('img');
+        out.push({id: id, cover: img ? (img.currentSrc || img.getAttribute('src') || '') : ''});
+      }
+      return JSON.stringify({ok:true, clicked:clicked, items:out});
+    })();"""
 }
