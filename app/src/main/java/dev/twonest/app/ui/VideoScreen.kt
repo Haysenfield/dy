@@ -269,12 +269,10 @@ fun VideoScreen(
         val portrait = current == null || current.height <= 0 || current.height >= current.width
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    // SurfaceView 被位移/缩放时会丢画面，TextureView 不会
-                    setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                // surface_type=texture_view 在 layout XML 里指定：
+                // SurfaceView 被 Compose 覆盖层压住时会丢画面，TextureView 不会
+                (android.view.LayoutInflater.from(ctx)
+                    .inflate(dev.twonest.app.R.layout.player_view, null) as PlayerView).apply {
                     this.player = player
                 }
             },
