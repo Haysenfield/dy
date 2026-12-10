@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
-    dark: Boolean,
-    onDarkChange: (Boolean) -> Unit,
+    themeMode: Int,
+    onThemeMode: (Int) -> Unit,
     adFilter: Boolean,
     onAdFilter: (Boolean) -> Unit,
     desktopUa: Boolean,
@@ -85,18 +85,14 @@ fun SettingsScreen(
                 overflowIndicator = {},
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                toggleableItem(
-                    checked = !dark,
-                    label = "浅色",
-                    onCheckedChange = { if (it) onDarkChange(false) },
-                    weight = 1f,
-                )
-                toggleableItem(
-                    checked = dark,
-                    label = "深色",
-                    onCheckedChange = { if (it) onDarkChange(true) },
-                    weight = 1f,
-                )
+                listOf("跟随系统", "浅色", "深色").forEachIndexed { i, label ->
+                    toggleableItem(
+                        checked = themeMode == i,
+                        label = label,
+                        onCheckedChange = { if (it) onThemeMode(i) },
+                        weight = 1f,
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))

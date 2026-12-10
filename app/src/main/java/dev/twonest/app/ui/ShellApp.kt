@@ -441,10 +441,10 @@ fun ShellApp() {
 
             composable("settings") {
                 SettingsScreen(
-                    dark = dark,
-                    onDarkChange = {
-                        themeMode = if (it) 2 else 1
-                        prefs.themeMode = themeMode
+                    themeMode = themeMode,
+                    onThemeMode = {
+                        themeMode = it
+                        prefs.themeMode = it
                     },
                     adFilter = adFilter,
                     onAdFilter = {
